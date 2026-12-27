@@ -1,22 +1,47 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Flame, Heart, Pause, Play, Sparkles, X } from 'lucide-react';
+import {
+  Download,
+  Eye,
+  Flame,
+  Heart,
+  Pause,
+  Play,
+  RotateCcw,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { EmausProfile, MysterySet } from '../types/rosary';
+import { shareOrDownloadRosaryCard } from '../utils/shareCardGenerator';
 import { EmausPhoto3D } from './EmausPhoto3D';
+
+interface CompletionContext {
+  mysterySet: MysterySet;
+  completedCount: number;
+  streakDays: number;
+  emausProfile: EmausProfile;
+  onContemplate: () => void;
+  onStartNew: () => void;
+}
 
 interface AboutModalProps {
   isOpen: boolean;
   communityLabel: string;
+  completion?: CompletionContext;
   onClose: () => void;
 }
 
 export const AboutModal: React.FC<AboutModalProps> = ({
   isOpen,
   communityLabel,
+  completion,
   onClose,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
   const touchRef = useRef<{ y: number; time: number; allowDrag: boolean } | null>(null);
 
   // Gentle cinematic credits scroll (pauses automatically if user interacts with scrollbar or taps Pause)
@@ -33,7 +58,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         const dt = (now - lastTime) / 1000;
         lastTime = now;
         if (el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
-          el.scrollTop += dt * 16; // gentle serene credits glide
+          el.scrollTop += dt * 18;
           rafId = requestAnimationFrame(step);
         } else {
           setAutoScroll(false);
@@ -41,7 +66,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
       };
       lastTime = performance.now();
       rafId = requestAnimationFrame(step);
-    }, 2400);
+    }, 2200);
 
     return () => {
       window.clearTimeout(startDelay);
@@ -53,6 +78,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
     if (isOpen && scrollRef.current) {
       scrollRef.current.scrollTop = 0;
       setAutoScroll(true);
+      setShareNote(null);
     }
   }, [isOpen]);
 
@@ -93,11 +119,38 @@ export const AboutModal: React.FC<AboutModalProps> = ({
     }
   };
 
+  const handleShareCard = async (forceDownload: boolean) => {
+    if (!completion) return;
+    try {
+      const outcome = await shareOrDownloadRosaryCard(
+        {
+          mysterySet: completion.mysterySet,
+          completedCount: completion.completedCount,
+          streakDays: completion.streakDays,
+          emausProfile: completion.emausProfile,
+        },
+        forceDownload
+      );
+      setShareNote(
+        outcome === 'shared'
+          ? '¡Tarjeta compartida con éxito!'
+          : 'Imagen PNG guardada — lista para enviar por WhatsApp'
+      );
+      window.setTimeout(() => setShareNote(null), 3500);
+    } catch {
+      setShareNote('No se pudo generar la tarjeta.');
+    }
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Acerca de Santo Rosario — Créditos e Inspiración de Emaús"
+      aria-label={
+        completion
+          ? 'Santo Rosario Completado — Créditos e Inspiración de Emaús'
+          : 'Acerca de Santo Rosario — Créditos e Inspiración de Emaús'
+      }
       className="fixed inset-0 z-50 flex items-end md:items-center justify-center md:p-4 bg-black/72 backdrop-blur-md animate-fade-up"
       onClick={onClose}
     >
@@ -126,14 +179,20 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         <div className="px-6 py-3.5 border-b border-white/10 flex items-center justify-between gap-2 relative shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 via-orange-400 to-rose-500 text-slate-950 flex items-center justify-center shadow-lg">
-              <Flame className="w-4 h-4 fill-slate-950/20" />
+              {completion ? (
+                <Sparkles className="w-4 h-4" />
+              ) : (
+                <Flame className="w-4 h-4 fill-slate-950/20" />
+              )}
             </div>
             <div>
               <h2 className="font-display text-base sm:text-lg font-semibold text-amber-50">
-                Acerca de Santo Rosario
+                {completion ? '¡Santo Rosario Completado!' : 'Acerca de Santo Rosario'}
               </h2>
               <p className="text-[11px] text-amber-200/80">
-                Inspiración, Gratitud y Créditos
+                {completion
+                  ? `${completion.mysterySet.name} · Créditos y Gratitud`
+                  : 'Inspiración, Gratitud y Créditos'}
               </p>
             </div>
           </div>
@@ -152,7 +211,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer"
-              aria-label="Cerrar Acerca de"
+              aria-label="Cerrar créditos"
             >
               <X className="w-5 h-5" />
             </button>
@@ -164,8 +223,42 @@ export const AboutModal: React.FC<AboutModalProps> = ({
           ref={scrollRef}
           onWheel={() => setAutoScroll(false)}
           onPointerDown={() => setAutoScroll(false)}
-          className="px-6 sm:px-9 py-6 overflow-y-auto custom-scroll space-y-7 text-center relative pb-[max(2rem,env(safe-area-inset-bottom))]"
+          className="px-6 sm:px-9 py-6 overflow-y-auto custom-scroll space-y-7 text-center relative flex-1"
         >
+          {/* Completion Celebration Banner (shown automatically when finishing the full Rosary) */}
+          {completion && (
+            <div className="rounded-2xl bg-gradient-to-br from-amber-400/15 via-orange-500/10 to-rose-500/10 border border-amber-300/35 p-4 space-y-3">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-black/30 border border-amber-300/30 text-xs text-amber-200 font-semibold">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>
+                  {completion.completedCount}{' '}
+                  {completion.completedCount === 1 ? 'Santo Rosario' : 'Santos Rosarios'}
+                  {completion.streakDays > 1 ? ` · Racha de ${completion.streakDays} días` : ''}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareCard(false)}
+                  className="px-4 py-2 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Compartir en WhatsApp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleShareCard(true)}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-amber-100 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Descargar PNG
+                </button>
+              </div>
+              {shareNote && <div className="text-[11px] text-amber-200">{shareNote}</div>}
+            </div>
+          )}
+
           {/* Title & Scripture Opening */}
           <div className="space-y-2.5">
             <div className="text-[10px] uppercase tracking-[0.28em] text-amber-300/90 font-semibold">
@@ -207,9 +300,10 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               Inspiración
             </div>
             <p className="font-prayer text-xl sm:text-[22px] text-slate-100/95 leading-relaxed">
-              Esta aplicación nació inspirada en <strong className="text-amber-200 font-semibold">Emaús</strong>,
-              ese encuentro inolvidable con Cristo vivo que enciende nuestros corazones, fortalece la
-              fe y despierta nuevamente en el alma el deseo profundo de volver a la oración.
+              Esta aplicación nació inspirada en{' '}
+              <strong className="text-amber-200 font-semibold">Emaús</strong>, ese encuentro
+              inolvidable con Cristo vivo que enciende nuestros corazones, fortalece la fe y
+              despierta nuevamente en el alma el deseo profundo de volver a la oración.
             </p>
             <p className="font-prayer text-xl sm:text-[22px] text-slate-200/90 leading-relaxed">
               Con esta herramienta podrás orar diariamente el Santo Rosario, contemplar cada misterio
@@ -234,7 +328,8 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               <strong className="text-amber-200 font-semibold">hermanos de Emaús</strong> y a cada
               uno de los <strong className="text-amber-200 font-semibold">ángeles</strong> que
               caminaron a mi lado, oraron incansablemente por mí e hicieron posible que pudiera
-              vivir la gracia de asistir a <strong className="text-amber-200 font-semibold">Emaús</strong>.
+              vivir la gracia de asistir a{' '}
+              <strong className="text-amber-200 font-semibold">Emaús</strong>.
             </p>
             <p className="font-prayer italic text-xl sm:text-2xl text-amber-200/95 leading-relaxed">
               «Su testimonio, su oración y su cariño de hermanos permanecerán siempre vivos en mi
@@ -267,6 +362,28 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             </p>
           </div>
         </div>
+
+        {/* Sticky Completion Actions Footer (when shown at the end of the Rosary) */}
+        {completion && (
+          <div className="px-5 py-3.5 border-t border-white/10 bg-black/30 flex gap-2.5 shrink-0 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+            <button
+              type="button"
+              onClick={completion.onContemplate}
+              className="flex-1 py-2.5 px-4 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <Eye className="w-4 h-4" />
+              Contemplar 3D
+            </button>
+            <button
+              type="button"
+              onClick={completion.onStartNew}
+              className={`flex-1 py-2.5 px-4 rounded-2xl font-semibold text-xs sm:text-sm bg-gradient-to-r ${completion.mysterySet.palette.gradientButton} hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer`}
+            >
+              <RotateCcw className="w-4 h-4" />
+              Rezar de nuevo
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -171,16 +171,16 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         </div>
       </div>
 
-        {/* === MOBILE FLOATING 3D CAMERA CONTROLS (< 768px): Panorámica/Enfoque + Recentrar outside menu === */}
-        <div className="md:hidden fixed right-3 top-[calc(max(0.65rem,env(safe-area-inset-top))+54px)] z-20 pointer-events-auto flex flex-col gap-1.5">
+        {/* === MOBILE FLOATING 3D VIEW BUTTON (< 768px): Single working Panorámica/Enfoque + Recenter button === */}
+        <div className="md:hidden fixed right-3 top-16 z-30 pointer-events-auto">
           <button
             type="button"
             onClick={onToggleCameraMode}
-            className="glass-pill w-10 h-10 rounded-xl flex items-center justify-center active:scale-95 transition-all shadow-lg cursor-pointer"
+            className="glass-pill h-10 px-3 rounded-xl flex items-center gap-1.5 text-[11px] font-semibold text-amber-100 active:scale-95 transition-all shadow-lg cursor-pointer"
             title={
               preferences.cameraMode === 'focus'
-                ? 'Cambiar a Vista Panorámica del Rosario completo'
-                : 'Cambiar a Vista Enfocada en la cuenta actual'
+                ? 'Ver Rosario completo (Panorámica)'
+                : 'Enfocar cuenta actual'
             }
             aria-label={
               preferences.cameraMode === 'focus'
@@ -189,20 +189,16 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             }
           >
             {preferences.cameraMode === 'focus' ? (
-              <Camera className="w-4 h-4 text-sky-300" />
+              <>
+                <Camera className="w-4 h-4 text-sky-300" />
+                <span>Panorámica</span>
+              </>
             ) : (
-              <Eye className="w-4 h-4 text-amber-300" />
+              <>
+                <Eye className="w-4 h-4 text-amber-300" />
+                <span>Enfoque</span>
+              </>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onRecenterCamera}
-            className="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-slate-200 active:scale-95 active:bg-white/15 transition-all shadow-lg cursor-pointer"
-            title="Recentrar cámara 3D"
-            aria-label="Recentrar cámara 3D"
-          >
-            <Crosshair className="w-4 h-4" />
           </button>
         </div>
 

@@ -1,10 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   CalendarDays,
-  Camera,
-  Crosshair,
   Download,
-  Eye,
   Flame,
   Heart,
   Info,
@@ -30,8 +27,6 @@ interface MobileMenuSheetProps {
   onOpenJourney: () => void;
   onOpenIntentions: () => void;
   onOpenAbout: () => void;
-  onToggleCameraMode: () => void;
-  onRecenterCamera: () => void;
   onToggleSound: () => void;
   onToggleAmbient: () => void;
   onToggleFamilyMode: () => void;
@@ -51,8 +46,6 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
   onOpenJourney,
   onOpenIntentions,
   onOpenAbout,
-  onToggleCameraMode,
-  onRecenterCamera,
   onToggleSound,
   onToggleAmbient,
   onToggleFamilyMode,
@@ -134,11 +127,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
           setIsDragging(false);
           setDragY(0);
         }}
-        style={
-          dragY > 0
-            ? { transform: `translateY(${dragY}px)` }
-            : undefined
-        }
+        style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
         className={`glass-sacred w-full rounded-t-3xl border-t border-white/15 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[82vh] overflow-y-auto ${
           isDragging ? 'transition-none' : 'transition-transform duration-250 ease-out'
         }`}
@@ -151,7 +140,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
 
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-base font-semibold text-amber-50">
               SANTO <span className="text-amber-300/90 font-normal">ROSARIO</span>
             </h2>
@@ -169,106 +158,97 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-white/8 text-slate-200 cursor-pointer"
+            className="p-2 rounded-xl bg-white/8 text-slate-200 cursor-pointer shrink-0"
             aria-label="Cerrar menú"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Clean 3-column Touch Grid */}
-        <div className="grid grid-cols-3 gap-2.5">
+        {/* Section 1: Main 2x2 Featured Cards (balanced, spacious, thumb-friendly) */}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => runAndClose(onOpenAppearance)}
-            className="rounded-2xl p-3 bg-white/[0.05] active:bg-white/12 border border-white/10 flex flex-col items-center gap-1.5 text-center cursor-pointer"
+            className="rounded-2xl p-3.5 bg-white/[0.05] active:bg-white/12 border border-white/10 flex items-center gap-3 text-left cursor-pointer"
           >
-            <Palette className="w-5 h-5 text-amber-300" />
-            <span className="text-[11px] font-medium text-amber-50">Temas 3D</span>
+            <div className="w-9 h-9 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
+              <Palette className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-amber-50">Temas 3D</div>
+              <div className="text-[10px] text-slate-400 truncate">Estilos y Virgen</div>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={() => runAndClose(onOpenEmaus)}
-            className={`rounded-2xl p-3 border flex flex-col items-center gap-1.5 text-center cursor-pointer ${
+            className={`rounded-2xl p-3.5 border flex items-center gap-3 text-left cursor-pointer ${
               preferences.emaus.enabled
                 ? 'bg-amber-500/15 border-amber-400/35'
                 : 'bg-white/[0.05] border-white/10'
             }`}
           >
-            <Flame className="w-5 h-5 text-amber-300 fill-amber-400/30" />
-            <span className="text-[11px] font-medium text-amber-50">Emaús</span>
+            <div className="w-9 h-9 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+              <Flame className="w-4 h-4 fill-amber-400/30" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-amber-50">Emaús</div>
+              <div className="text-[10px] text-amber-200/75 truncate">Lucas 24</div>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={() => runAndClose(onOpenJourney)}
-            className="rounded-2xl p-3 bg-white/[0.05] active:bg-white/12 border border-white/10 flex flex-col items-center gap-1.5 text-center cursor-pointer relative"
+            className="rounded-2xl p-3.5 bg-white/[0.05] active:bg-white/12 border border-white/10 flex items-center gap-3 text-left cursor-pointer relative"
           >
-            <CalendarDays className="w-5 h-5 text-amber-300" />
-            <span className="text-[11px] font-medium text-amber-50">Mi Camino</span>
-            {currentStreak > 0 && (
-              <span className="absolute top-2 right-2 px-1.5 rounded-full text-[9px] font-bold bg-amber-400 text-slate-950">
-                {currentStreak}
-              </span>
-            )}
+            <div className="w-9 h-9 rounded-xl bg-sky-400/15 text-sky-300 flex items-center justify-center shrink-0">
+              <CalendarDays className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-amber-50">Mi Camino</div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {currentStreak > 0 ? `Racha: ${currentStreak}d` : 'Calendario'}
+              </div>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={() => runAndClose(onOpenIntentions)}
-            className="rounded-2xl p-3 bg-white/[0.05] active:bg-white/12 border border-white/10 flex flex-col items-center gap-1.5 text-center cursor-pointer relative"
+            className="rounded-2xl p-3.5 bg-white/[0.05] active:bg-white/12 border border-white/10 flex items-center gap-3 text-left cursor-pointer relative"
           >
-            <Heart
-              className={`w-5 h-5 ${
-                intentionsCount > 0 ? 'text-rose-400 fill-rose-400/30' : 'text-rose-300'
-              }`}
-            />
-            <span className="text-[11px] font-medium text-amber-50">Intenciones</span>
-            {intentionsCount > 0 && (
-              <span className="absolute top-2 right-2 px-1.5 rounded-full text-[9px] font-bold bg-rose-500 text-white">
-                {intentionsCount}
-              </span>
-            )}
+            <div className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center shrink-0">
+              <Heart
+                className={`w-4 h-4 ${intentionsCount > 0 ? 'fill-rose-400/40 text-rose-400' : ''}`}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-amber-50">Intenciones</div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {intentionsCount > 0 ? `${intentionsCount} activas · Vela` : 'Añadir petición'}
+              </div>
+            </div>
           </button>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => runAndClose(onToggleCameraMode)}
-            className="rounded-2xl p-3 bg-white/[0.05] active:bg-white/12 border border-white/10 flex flex-col items-center gap-1.5 text-center cursor-pointer"
-          >
-            {preferences.cameraMode === 'focus' ? (
-              <Camera className="w-5 h-5 text-sky-300" />
-            ) : (
-              <Eye className="w-5 h-5 text-amber-300" />
-            )}
-            <span className="text-[11px] font-medium text-amber-50">
-              {preferences.cameraMode === 'focus' ? 'Panorámica' : 'Enfoque'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => runAndClose(onRecenterCamera)}
-            className="rounded-2xl p-3 bg-white/[0.05] active:bg-white/12 border border-white/10 flex flex-col items-center gap-1.5 text-center cursor-pointer"
-          >
-            <Crosshair className="w-5 h-5 text-slate-200" />
-            <span className="text-[11px] font-medium text-amber-50">Recentrar</span>
-          </button>
-
+        {/* Section 2: Quick 3-Column Toggles (Sound, Local Audio, Family TV) */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={onToggleSound}
-            className={`rounded-2xl p-3 border flex flex-col items-center gap-1.5 text-center cursor-pointer ${
+            className={`rounded-2xl py-2.5 px-2 border flex flex-col items-center gap-1 text-center cursor-pointer ${
               preferences.soundEnabled
                 ? 'bg-amber-400/12 border-amber-400/30'
                 : 'bg-white/[0.04] border-white/10 opacity-70'
             }`}
           >
             {preferences.soundEnabled ? (
-              <Volume2 className="w-5 h-5 text-amber-300" />
+              <Volume2 className="w-4 h-4 text-amber-300" />
             ) : (
-              <VolumeX className="w-5 h-5 text-slate-400" />
+              <VolumeX className="w-4 h-4 text-slate-400" />
             )}
             <span className="text-[11px] font-medium text-amber-50">Campanas</span>
           </button>
@@ -276,53 +256,56 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
           <button
             type="button"
             onClick={onToggleAmbient}
-            className={`rounded-2xl p-3 border flex flex-col items-center gap-1.5 text-center cursor-pointer ${
+            className={`rounded-2xl py-2.5 px-2 border flex flex-col items-center gap-1 text-center cursor-pointer ${
               preferences.ambientEnabled
                 ? 'bg-amber-400/15 border-amber-400/35'
                 : 'bg-white/[0.05] border-white/10'
             }`}
           >
-            <Music className="w-5 h-5 text-amber-200" />
+            <Music className="w-4 h-4 text-amber-200" />
             <span className="text-[11px] font-medium text-amber-50">Audio local</span>
           </button>
 
           <button
             type="button"
             onClick={() => runAndClose(onToggleFamilyMode)}
-            className={`rounded-2xl p-3 border flex flex-col items-center gap-1.5 text-center cursor-pointer ${
+            className={`rounded-2xl py-2.5 px-2 border flex flex-col items-center gap-1 text-center cursor-pointer ${
               preferences.familyMode
                 ? 'bg-amber-400/15 border-amber-400/35'
                 : 'bg-white/[0.05] border-white/10'
             }`}
           >
-            <Tv className="w-5 h-5 text-sky-200" />
+            <Tv className="w-4 h-4 text-sky-200" />
             <span className="text-[11px] font-medium text-amber-50">Modo TV</span>
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => runAndClose(onOpenAbout)}
-          className="w-full py-2.5 px-4 rounded-2xl bg-white/[0.06] active:bg-white/12 border border-amber-300/25 text-amber-100 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <Info className="w-4 h-4 text-amber-300" />
-          Acerca de · Inspiración y Créditos de Emaús
-        </button>
-
-        {canInstallApp && (
+        {/* Section 3: About / Credits + Install App */}
+        <div className="space-y-2 pt-0.5">
           <button
             type="button"
-            onClick={() => runAndClose(onInstallApp)}
-            className="w-full py-3 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-            style={{
-              background: `linear-gradient(135deg, ${mysterySet.palette.primaryHex}, ${mysterySet.palette.accentHex})`,
-              color: '#090d1f',
-            }}
+            onClick={() => runAndClose(onOpenAbout)}
+            className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/12 to-rose-500/15 active:brightness-115 border border-amber-300/30 text-amber-100 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Download className="w-4 h-4" />
-            Instalar Santo Rosario como App
+            <Info className="w-4 h-4 text-amber-300" />
+            Acerca de · Créditos e Inspiración de Emaús
           </button>
-        )}
+
+          {canInstallApp && (
+            <button
+              type="button"
+              onClick={() => runAndClose(onInstallApp)}
+              className="w-full py-3 rounded-2xl font-semibold text-xs flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+              style={{
+                background: `linear-gradient(135deg, ${mysterySet.palette.primaryHex}, ${mysterySet.palette.accentHex})`,
+                color: '#090d1f',
+              }}
+            >
+              <Download className="w-4 h-4" />
+              Instalar Santo Rosario como App
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { AboutModal } from './components/AboutModal';
 import { AppearanceModal } from './components/AppearanceModal';
-import { CelebrationModal } from './components/CelebrationModal';
 import { DecadeProgressBar } from './components/DecadeProgressBar';
 import { EmausModal } from './components/EmausModal';
 import { IntentionsDrawer } from './components/IntentionsDrawer';
@@ -710,22 +709,6 @@ export const App: React.FC = () => {
         onClose={() => setIsIntentionsOpen(false)}
       />
 
-      <CelebrationModal
-        isOpen={rosary.isCompletedModalOpen}
-        mysterySet={rosary.currentMysterySet}
-        completedCount={rosary.completedCount}
-        streakDays={rosary.streaks.currentStreak}
-        emausProfile={rosary.preferences.emaus}
-        onContemplate={() => {
-          rosary.setIsCompletedModalOpen(false);
-          rosary.updatePreferences({ cameraMode: 'overview' });
-        }}
-        onStartNew={() => {
-          rosary.resetRosary();
-          rosary.updatePreferences({ cameraMode: 'focus' });
-        }}
-      />
-
       <MobileMenuSheet
         isOpen={isMobileMenuOpen}
         mysterySet={rosary.currentMysterySet}
@@ -739,12 +722,6 @@ export const App: React.FC = () => {
         onOpenJourney={() => setIsJourneyOpen(true)}
         onOpenIntentions={() => setIsIntentionsOpen(true)}
         onOpenAbout={() => setIsAboutOpen(true)}
-        onToggleCameraMode={() =>
-          rosary.updatePreferences({
-            cameraMode: rosary.preferences.cameraMode === 'focus' ? 'overview' : 'focus',
-          })
-        }
-        onRecenterCamera={() => canvasRef.current?.recenterCamera()}
         onToggleSound={() =>
           rosary.updatePreferences({ soundEnabled: !rosary.preferences.soundEnabled })
         }
@@ -758,9 +735,30 @@ export const App: React.FC = () => {
       />
 
       <AboutModal
-        isOpen={isAboutOpen}
+        isOpen={isAboutOpen || rosary.isCompletedModalOpen}
         communityLabel={rosary.preferences.emaus.communityLabel}
-        onClose={() => setIsAboutOpen(false)}
+        completion={
+          rosary.isCompletedModalOpen
+            ? {
+                mysterySet: rosary.currentMysterySet,
+                completedCount: rosary.completedCount,
+                streakDays: rosary.streaks.currentStreak,
+                emausProfile: rosary.preferences.emaus,
+                onContemplate: () => {
+                  rosary.setIsCompletedModalOpen(false);
+                  rosary.updatePreferences({ cameraMode: 'overview' });
+                },
+                onStartNew: () => {
+                  rosary.resetRosary();
+                  rosary.updatePreferences({ cameraMode: 'focus' });
+                },
+              }
+            : undefined
+        }
+        onClose={() => {
+          setIsAboutOpen(false);
+          rosary.setIsCompletedModalOpen(false);
+        }}
       />
 
       {/* Friendly iOS Safari PWA Install Guide */}
