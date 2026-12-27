@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   CalendarDays,
   Camera,
@@ -55,14 +55,62 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
   onToggleFamilyMode,
   onInstallApp,
 }) => {
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const sheetScrollRef = useRef<HTMLDivElement | null>(null);
+  const touchStartRef = useRef<{ y: number; time: number; allowDrag: boolean } | null>(null);
+
   if (!isOpen) return null;
 
   const runAndClose = (fn: () => void) => {
+    setDragY(0);
+    setIsDragging(false);
     onClose();
     fn();
   };
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.changedTouches[0];
+    const scrollTop = sheetScrollRef.current?.scrollTop ?? 0;
+    touchStartRef.current = {
+      y: t.clientY,
+      time: Date.now(),
+      allowDrag: scrollTop <= 1,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    if (!start || !start.allowDrag) return;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (dy > 6) {
+      setIsDragging(true);
+      setDragY(Math.min(360, dy));
+    } else if (dy <= 0 && isDragging) {
+      setDragY(0);
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+
+    const dy = e.changedTouches[0].clientY - start.y;
+    const elapsed = Math.max(1, Date.now() - start.time);
+    const velocity = dy / elapsed;
+
+    setIsDragging(false);
+    if (start.allowDrag && (dy > 68 || (dy > 32 && velocity > 0.35))) {
+      setDragY(0);
+      onClose();
+    } else {
+      setDragY(0);
+    }
+  };
+
   const emausLabel = preferences.emaus.communityLabel.trim() || 'Caminante de Emaús';
+  const backdropOpacity = Math.max(0.12, 1 - dragY / 320);
 
   return (
     <div
@@ -70,14 +118,33 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
       aria-modal="true"
       aria-label="Menú de opciones de Santo Rosario"
       className="fixed inset-0 z-50 md:hidden flex items-end bg-black/55 backdrop-blur-sm animate-fade-up"
+      style={isDragging ? { opacity: backdropOpacity } : undefined}
       onClick={onClose}
     >
       <div
-        className="glass-sacred w-full rounded-t-3xl border-t border-white/15 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[82vh] overflow-y-auto"
+        ref={sheetScrollRef}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={() => {
+          touchStartRef.current = null;
+          setIsDragging(false);
+          setDragY(0);
+        }}
+        style={
+          dragY > 0
+            ? { transform: `translateY(${dragY}px)` }
+            : undefined
+        }
+        className={`glass-sacred w-full rounded-t-3xl border-t border-white/15 px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[82vh] overflow-y-auto ${
+          isDragging ? 'transition-none' : 'transition-transform duration-250 ease-out'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag handle */}
-        <div className="w-10 h-1 rounded-full bg-white/25 mx-auto" />
+        {/* Swipe-down handle (touch-none avoids pull-to-refresh) */}
+        <div className="touch-none py-1 -mt-1 flex justify-center">
+          <div className="w-12 h-1.5 rounded-full bg-white/30" />
+        </div>
 
         {/* Header */}
         <div className="flex items-center justify-between gap-2">

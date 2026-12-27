@@ -18,6 +18,7 @@
     background-color: #070914;
     color: #f8fafc;
     overflow: hidden;
+    overscroll-behavior-y: none;
   }
 }
 

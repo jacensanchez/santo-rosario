@@ -77,7 +77,16 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
   onToggleFamilyMode,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const touchRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    axis: 'none' | 'x' | 'y';
+    canDragVertical: boolean;
+  } | null>(null);
 
   const isLastStep = stepIndex === totalSteps - 1;
   const isLargeFont = preferences.fontSize === 'large';
@@ -88,19 +97,83 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
     activeIntentions.length > 0 &&
     (step.category === 'mystery' || step.category === 'opening' || step.category === 'salve');
 
-  // Mobile horizontal swipe gestures (left -> next bead, right -> previous bead)
+  // Mobile gestures:
+  // - Horizontal swipe (← / →): advance or go back a bead
+  // - Vertical swipe on mobile bottom sheet: swipe down to collapse, swipe up to expand
   const handleTouchStart = (e: React.TouchEvent) => {
     const t = e.changedTouches[0];
-    touchStartRef.current = { x: t.clientX, y: t.clientY };
+    const target = e.target as HTMLElement | null;
+    const startedOnScrollBody = Boolean(
+      scrollBodyRef.current && target && scrollBodyRef.current.contains(target)
+    );
+    const scrollTop = scrollBodyRef.current?.scrollTop ?? 0;
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+
+    touchRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+      time: Date.now(),
+      axis: 'none',
+      canDragVertical:
+        isMobileViewport && !isFamilyMode && (!startedOnScrollBody || scrollTop <= 1 || collapsed),
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const state = touchRef.current;
+    if (!state) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - state.x;
+    const dy = t.clientY - state.y;
+
+    if (state.axis === 'none') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.15 && state.canDragVertical) {
+        // Only lock vertical drag if direction matches open->down or collapsed->up
+        if ((!collapsed && dy > 0) || (collapsed && dy < 0)) {
+          state.axis = 'y';
+          setIsDraggingSheet(true);
+        } else {
+          state.axis = 'x';
+        }
+      } else {
+        state.axis = 'x';
+      }
+    }
+
+    if (state.axis === 'y') {
+      if (!collapsed && dy > 0) {
+        setDragOffsetY(Math.min(220, dy));
+      } else if (collapsed && dy < 0) {
+        setDragOffsetY(Math.max(-72, dy * 0.6));
+      }
+    }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (!touchStartRef.current) return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - touchStartRef.current.x;
-    const dy = t.clientY - touchStartRef.current.y;
-    touchStartRef.current = null;
+    const state = touchRef.current;
+    touchRef.current = null;
+    if (!state) return;
 
+    const t = e.changedTouches[0];
+    const dx = t.clientX - state.x;
+    const dy = t.clientY - state.y;
+    const elapsed = Math.max(1, Date.now() - state.time);
+    const velocityY = dy / elapsed; // px per ms
+
+    if (state.axis === 'y') {
+      setIsDraggingSheet(false);
+      setDragOffsetY(0);
+
+      if (!collapsed && (dy > 48 || (dy > 24 && velocityY > 0.35))) {
+        setCollapsed(true);
+      } else if (collapsed && (dy < -36 || (dy < -18 && velocityY < -0.3))) {
+        setCollapsed(false);
+      }
+      return;
+    }
+
+    // Horizontal swipe to change prayer bead
     if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       if (dx < 0) {
         onNext();
@@ -316,8 +389,23 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
   return (
     <aside
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`fixed z-20 transition-all duration-300 left-0 right-0 bottom-0 md:left-auto md:right-5 lg:right-7 md:bottom-auto md:top-1/2 md:-translate-y-1/2 ${
+      onTouchCancel={() => {
+        touchRef.current = null;
+        setIsDraggingSheet(false);
+        setDragOffsetY(0);
+      }}
+      style={
+        dragOffsetY !== 0
+          ? {
+              transform: `translateY(${dragOffsetY}px)`,
+            }
+          : undefined
+      }
+      className={`fixed z-20 ${
+        isDraggingSheet ? 'transition-none' : 'transition-all duration-300 ease-out'
+      } left-0 right-0 bottom-0 md:left-auto md:right-5 lg:right-7 md:bottom-auto md:top-1/2 md:-translate-y-1/2 ${
         collapsed ? 'md:w-72' : 'md:w-[375px] lg:w-[435px] xl:w-[465px]'
       }`}
     >
@@ -330,14 +418,16 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
           }}
         />
 
-        {/* Mobile-Only Sheet Handle & Integrated Compact Decade Strip */}
-        <div className="md:hidden px-4 pt-2 pb-1 flex flex-col items-center gap-1.5 shrink-0">
+        {/* Mobile-Only Sheet Handle & Integrated Compact Decade Strip (touch-none prevents browser pull-to-refresh) */}
+        <div className="md:hidden touch-none px-4 pt-2 pb-1 flex flex-col items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
-            className="w-12 h-1.5 rounded-full bg-white/25 active:bg-amber-300/60 transition-colors cursor-pointer"
+            className="w-14 py-1 flex items-center justify-center cursor-pointer"
             aria-label={collapsed ? 'Expandir oración' : 'Minimizar para ver el Rosario 3D'}
-          />
+          >
+            <span className="w-12 h-1.5 rounded-full bg-white/30 active:bg-amber-300/70 transition-colors" />
+          </button>
           <div className="w-full flex items-center justify-between gap-1">
             <div className="flex items-center gap-1 overflow-x-auto">
               {MOBILE_SEGMENTS.map((seg) => {
@@ -541,6 +631,7 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
 
             {/* Scrollable Prayer Text */}
             <div
+              ref={scrollBodyRef}
               key={step.index}
               className="px-5 py-2 overflow-y-auto custom-scroll space-y-3.5 animate-fade-up flex-1"
             >
@@ -609,7 +700,7 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
 
               {/* Subtle mobile swipe hint */}
               <div className="md:hidden text-[10px] text-center text-slate-400/70 pt-1">
-                Desliza ← / → para cambiar de cuenta
+                Desliza ← / → para cuentas · ↓ para bajar · ↑ para abrir
               </div>
             </div>
           </>
