@@ -1,0 +1,496 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { soundEngine } from './audio/soundEngine';
+import { AppearanceModal } from './components/AppearanceModal';
+import { CelebrationModal } from './components/CelebrationModal';
+import { DecadeProgressBar } from './components/DecadeProgressBar';
+import { EmausModal } from './components/EmausModal';
+import { IntentionsDrawer } from './components/IntentionsDrawer';
+import { JourneyModal } from './components/JourneyModal';
+import { MysterySelectorModal } from './components/MysterySelectorModal';
+import { PrayerCard } from './components/PrayerCard';
+import { RosaryCanvas, RosaryCanvasHandle } from './components/RosaryCanvas';
+import { TopNavBar } from './components/TopNavBar';
+import { YouTubeMusicPlayer } from './components/YouTubeMusicPlayer';
+import { getRecommendedMysterySetId } from './data/rosaryData';
+import { usePwaInstall } from './hooks/usePwaInstall';
+import { getLocalDateKey, useRosaryState } from './hooks/useRosaryState';
+import { ROSARY_THEMES } from './three/rosaryMaterials';
+import {
+  triggerHapticBead,
+  triggerHapticCompletion,
+  triggerHapticMystery,
+} from './utils/haptics';
+
+const REMINDER_FIRED_KEY = 'santo_rosario_reminder_last_day';
+
+export const App: React.FC = () => {
+  const rosary = useRosaryState();
+  const pwa = usePwaInstall();
+  const canvasRef = useRef<RosaryCanvasHandle | null>(null);
+
+  const [isMysteryModalOpen, setIsMysteryModalOpen] = useState(false);
+  const [isEmausOpen, setIsEmausOpen] = useState(false);
+  const [isJourneyOpen, setIsJourneyOpen] = useState(false);
+  const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
+  const [isIntentionsOpen, setIsIntentionsOpen] = useState(false);
+  const [isIosInstallTipOpen, setIsIosInstallTipOpen] = useState(false);
+  const [burstNonce, setBurstNonce] = useState(0);
+
+  const recommendedToday = getRecommendedMysterySetId();
+  const isRecommendedToday = rosary.mysterySetId === recommendedToday;
+
+  // Sync ambient celestial pad preference with Web Audio engine
+  useEffect(() => {
+    soundEngine.setAmbient(rosary.preferences.ambientEnabled);
+    return () => {
+      soundEngine.setAmbient(false);
+    };
+  }, [rosary.preferences.ambientEnabled]);
+
+  // Guided voice auto-narration when voiceEnabled is active and step changes
+  useEffect(() => {
+    if (rosary.preferences.voiceEnabled) {
+      soundEngine.speak(rosary.currentStep.spokenText);
+    } else {
+      soundEngine.stopSpeech();
+    }
+  }, [rosary.preferences.voiceEnabled, rosary.currentStep]);
+
+  // Daily Prayer Reminder scheduler (runs while app is open / installed PWA)
+  useEffect(() => {
+    if (!rosary.preferences.reminderEnabled) return;
+
+    const checkReminder = () => {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(
+        now.getMinutes()
+      ).padStart(2, '0')}`;
+      const todayKey = getLocalDateKey(now);
+      const lastFired = window.localStorage.getItem(REMINDER_FIRED_KEY);
+
+      if (hhmm === rosary.preferences.reminderTime && lastFired !== todayKey) {
+        window.localStorage.setItem(REMINDER_FIRED_KEY, todayKey);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification('Santo Rosario · Momento de Oración', {
+            body: `Es hora de rezar los ${rosary.currentMysterySet.name}. ¡Jesucristo ha Resucitado!`,
+            icon: '/icons/icon-192.png',
+          });
+        }
+        if (rosary.preferences.soundEnabled) {
+          soundEngine.playMysteryBell();
+        }
+      }
+    };
+
+    checkReminder();
+    const id = window.setInterval(checkReminder, 30000);
+    return () => window.clearInterval(id);
+  }, [
+    rosary.preferences.reminderEnabled,
+    rosary.preferences.reminderTime,
+    rosary.preferences.soundEnabled,
+    rosary.currentMysterySet.name,
+  ]);
+
+  const handleToggleReminder = useCallback(async () => {
+    const nextEnabled = !rosary.preferences.reminderEnabled;
+    if (
+      nextEnabled &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'default'
+    ) {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // fallback gracefully
+      }
+    }
+    rosary.updatePreferences({ reminderEnabled: nextEnabled });
+  }, [rosary]);
+
+  const handleNext = useCallback(() => {
+    const { finished, next } = rosary.nextStep();
+    setBurstNonce((n) => n + 1);
+
+    if (finished) {
+      triggerHapticCompletion(rosary.preferences.hapticsEnabled);
+      if (rosary.preferences.soundEnabled) {
+        soundEngine.playCompletionChord();
+      }
+      canvasRef.current?.triggerCelebration();
+      return;
+    }
+
+    const isMajor =
+      next.isMajorTransition || next.beadKind === 'large' || next.beadKind === 'medallion';
+
+    if (isMajor) {
+      triggerHapticMystery(rosary.preferences.hapticsEnabled);
+    } else {
+      triggerHapticBead(rosary.preferences.hapticsEnabled);
+    }
+
+    if (rosary.preferences.soundEnabled) {
+      if (isMajor) {
+        soundEngine.playMysteryBell();
+      } else {
+        soundEngine.playBeadChime(next.index);
+      }
+    }
+  }, [rosary]);
+
+  const handlePrev = useCallback(() => {
+    triggerHapticBead(rosary.preferences.hapticsEnabled);
+    rosary.prevStep();
+  }, [rosary]);
+
+  const handleSelectStep = useCallback(
+    (idx: number) => {
+      rosary.goToStep(idx);
+      setBurstNonce((n) => n + 1);
+      triggerHapticBead(rosary.preferences.hapticsEnabled);
+      if (rosary.preferences.soundEnabled) {
+        soundEngine.playBeadChime(idx);
+      }
+    },
+    [rosary]
+  );
+
+  const handleSelectBead = useCallback(
+    (beadId: string) => {
+      rosary.goToBead(beadId);
+      setBurstNonce((n) => n + 1);
+      triggerHapticBead(rosary.preferences.hapticsEnabled);
+      if (rosary.preferences.soundEnabled) {
+        soundEngine.playBeadChime(beadId.length);
+      }
+    },
+    [rosary]
+  );
+
+  const handleInstallApp = useCallback(async () => {
+    const res = await pwa.promptInstall();
+    if (res === 'ios') {
+      setIsIosInstallTipOpen(true);
+    }
+  }, [pwa]);
+
+  // Keyboard shortcuts: Space / Enter / Right Arrow to advance, Left Arrow to go back, Escape exits Family TV mode
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        isMysteryModalOpen ||
+        isEmausOpen ||
+        isJourneyOpen ||
+        isAppearanceOpen ||
+        isIntentionsOpen ||
+        isIosInstallTipOpen ||
+        rosary.isCompletedModalOpen
+      ) {
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+
+      if (e.code === 'Escape' && rosary.preferences.familyMode) {
+        rosary.updatePreferences({ familyMode: false });
+        return;
+      }
+
+      if (e.code === 'Space' || e.code === 'ArrowRight' || e.code === 'Enter') {
+        e.preventDefault();
+        handleNext();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        handlePrev();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleNext,
+    handlePrev,
+    isMysteryModalOpen,
+    isEmausOpen,
+    isJourneyOpen,
+    isAppearanceOpen,
+    isIntentionsOpen,
+    isIosInstallTipOpen,
+    rosary,
+  ]);
+
+  const activeIntentionsCount = rosary.intentions.filter((i) => !i.offered).length;
+  const candleVisible = rosary.preferences.candleEnabled && activeIntentionsCount > 0;
+
+  return (
+    <div className="relative w-full h-full overflow-hidden">
+      {/* Interactive 3D Three.js Rosary Stage */}
+      <RosaryCanvas
+        ref={canvasRef}
+        palette={rosary.currentMysterySet.palette}
+        mysterySetId={rosary.mysterySetId}
+        materialId={rosary.preferences.materialId}
+        bloomEnabled={rosary.preferences.bloomEnabled}
+        emblemEnabled={rosary.preferences.emblemEnabled}
+        pendulumEnabled={rosary.preferences.pendulumEnabled}
+        emausEmblemMode={rosary.preferences.themeId === 'emaus'}
+        candleVisible={candleVisible}
+        activeBeadId={rosary.currentStep.beadId}
+        completedBeadIds={rosary.completedBeadIds}
+        cameraMode={rosary.preferences.cameraMode}
+        steps={rosary.steps}
+        burstNonce={burstNonce}
+        onSelectBead={handleSelectBead}
+      />
+
+      {/* Top Navigation & Controls */}
+      <TopNavBar
+        mysterySet={rosary.currentMysterySet}
+        isRecommendedToday={isRecommendedToday}
+        completedCount={rosary.completedCount}
+        currentStreak={rosary.streaks.currentStreak}
+        intentionsCount={activeIntentionsCount}
+        preferences={rosary.preferences}
+        canInstallApp={pwa.canInstallNative || pwa.isIosInstallable}
+        isOnline={pwa.isOnline}
+        onOpenMysterySelector={() => setIsMysteryModalOpen(true)}
+        onOpenEmaus={() => setIsEmausOpen(true)}
+        onOpenJourney={() => setIsJourneyOpen(true)}
+        onOpenAppearance={() => setIsAppearanceOpen(true)}
+        onOpenIntentions={() => setIsIntentionsOpen(true)}
+        onInstallApp={handleInstallApp}
+        onToggleFamilyMode={() =>
+          rosary.updatePreferences({ familyMode: !rosary.preferences.familyMode })
+        }
+        onToggleCameraMode={() =>
+          rosary.updatePreferences({
+            cameraMode: rosary.preferences.cameraMode === 'focus' ? 'overview' : 'focus',
+          })
+        }
+        onRecenterCamera={() => canvasRef.current?.recenterCamera()}
+        onToggleSound={() =>
+          rosary.updatePreferences({ soundEnabled: !rosary.preferences.soundEnabled })
+        }
+        onToggleAmbient={() =>
+          rosary.updatePreferences({ ambientEnabled: !rosary.preferences.ambientEnabled })
+        }
+        onToggleVoice={() =>
+          rosary.updatePreferences({ voiceEnabled: !rosary.preferences.voiceEnabled })
+        }
+      />
+
+      {/* Floating Glassmorphic Prayer Card (supports Swipe & Family TV Mode) */}
+      <PrayerCard
+        step={rosary.currentStep}
+        stepIndex={rosary.stepIndex}
+        totalSteps={rosary.steps.length}
+        mysterySet={rosary.currentMysterySet}
+        preferences={rosary.preferences}
+        intentions={rosary.intentions}
+        onNext={handleNext}
+        onPrev={handlePrev}
+        onReset={() => {
+          soundEngine.stopSpeech();
+          rosary.resetRosary();
+        }}
+        onSpeakNow={() => soundEngine.speak(rosary.currentStep.spokenText)}
+        onToggleFontSize={() =>
+          rosary.updatePreferences({
+            fontSize: rosary.preferences.fontSize === 'normal' ? 'large' : 'normal',
+          })
+        }
+        onToggleFamilyMode={() =>
+          rosary.updatePreferences({ familyMode: !rosary.preferences.familyMode })
+        }
+      />
+
+      {/* Compact Background YouTube Album Player (auto-ducks under voice, smart buffer, custom URLs) */}
+      <YouTubeMusicPlayer
+        mysterySet={rosary.currentMysterySet}
+        volume={rosary.preferences.musicVolume}
+        activeStationId={rosary.preferences.activeStationId}
+        customStations={rosary.preferences.customStations}
+        onVolumeChange={(musicVolume) => rosary.updatePreferences({ musicVolume })}
+        onSelectStation={(activeStationId) => rosary.updatePreferences({ activeStationId })}
+        onAddCustomStation={rosary.addCustomStation}
+        onRemoveCustomStation={rosary.removeCustomStation}
+        onPlaybackStart={() => {
+          if (rosary.preferences.ambientEnabled) {
+            rosary.updatePreferences({ ambientEnabled: false });
+          }
+        }}
+      />
+
+      {/* Bottom Interactive Decade Progress Bar */}
+      <DecadeProgressBar
+        steps={rosary.steps}
+        currentStepIndex={rosary.stepIndex}
+        mysterySet={rosary.currentMysterySet}
+        progressPercent={rosary.progressPercent}
+        onSelectStep={handleSelectStep}
+      />
+
+      {/* Modals & Drawers */}
+      <MysterySelectorModal
+        isOpen={isMysteryModalOpen}
+        selectedSetId={rosary.mysterySetId}
+        onSelect={(setId) => {
+          rosary.selectMysterySet(setId, true);
+          if (rosary.preferences.soundEnabled) {
+            soundEngine.playMysteryBell();
+          }
+        }}
+        onClose={() => setIsMysteryModalOpen(false)}
+      />
+
+      <AppearanceModal
+        isOpen={isAppearanceOpen}
+        themeId={rosary.preferences.themeId}
+        bloomEnabled={rosary.preferences.bloomEnabled}
+        emblemEnabled={rosary.preferences.emblemEnabled}
+        pendulumEnabled={rosary.preferences.pendulumEnabled}
+        onSelectTheme={(themeId) => {
+          const theme = ROSARY_THEMES[themeId];
+          rosary.updatePreferences({
+            themeId,
+            materialId: theme.materialId,
+            bloomEnabled: theme.bloomEnabled,
+            emblemEnabled: theme.emblemEnabled,
+            pendulumEnabled: theme.pendulumEnabled,
+            emaus:
+              themeId === 'emaus'
+                ? { ...rosary.preferences.emaus, enabled: true }
+                : rosary.preferences.emaus,
+          });
+          if (rosary.preferences.soundEnabled) {
+            soundEngine.playBeadChime(2);
+          }
+        }}
+        onToggleBloom={() =>
+          rosary.updatePreferences({ bloomEnabled: !rosary.preferences.bloomEnabled })
+        }
+        onToggleEmblem={() =>
+          rosary.updatePreferences({ emblemEnabled: !rosary.preferences.emblemEnabled })
+        }
+        onTogglePendulum={() =>
+          rosary.updatePreferences({ pendulumEnabled: !rosary.preferences.pendulumEnabled })
+        }
+        onClose={() => setIsAppearanceOpen(false)}
+      />
+
+      <EmausModal
+        isOpen={isEmausOpen}
+        profile={rosary.preferences.emaus}
+        activeThemeId={rosary.preferences.themeId}
+        onUpdateProfile={(patch) =>
+          rosary.updatePreferences({
+            emaus: { ...rosary.preferences.emaus, ...patch },
+          })
+        }
+        onActivateEmausTheme={() => {
+          const theme = ROSARY_THEMES.emaus;
+          rosary.updatePreferences({
+            themeId: 'emaus',
+            materialId: theme.materialId,
+            bloomEnabled: theme.bloomEnabled,
+            emblemEnabled: theme.emblemEnabled,
+            pendulumEnabled: theme.pendulumEnabled,
+            emaus: { ...rosary.preferences.emaus, enabled: true },
+          });
+          if (rosary.preferences.soundEnabled) {
+            soundEngine.playMysteryBell();
+          }
+          canvasRef.current?.triggerResurrectionGlow();
+        }}
+        onResurrectionResponse={() => {
+          triggerHapticCompletion(rosary.preferences.hapticsEnabled);
+          if (rosary.preferences.soundEnabled) {
+            soundEngine.playCompletionChord();
+          }
+          canvasRef.current?.triggerResurrectionGlow();
+        }}
+        onSpeakPrayer={(text) => soundEngine.speak(text)}
+        onClose={() => setIsEmausOpen(false)}
+      />
+
+      <JourneyModal
+        isOpen={isJourneyOpen}
+        history={rosary.history}
+        completedCount={rosary.completedCount}
+        currentStreak={rosary.streaks.currentStreak}
+        bestStreak={rosary.streaks.bestStreak}
+        reminderEnabled={rosary.preferences.reminderEnabled}
+        reminderTime={rosary.preferences.reminderTime}
+        currentMysterySet={rosary.currentMysterySet}
+        emausProfile={rosary.preferences.emaus}
+        onToggleReminder={() => void handleToggleReminder()}
+        onChangeReminderTime={(reminderTime) => rosary.updatePreferences({ reminderTime })}
+        onClose={() => setIsJourneyOpen(false)}
+      />
+
+      <IntentionsDrawer
+        isOpen={isIntentionsOpen}
+        intentions={rosary.intentions}
+        emausEnabled={rosary.preferences.emaus.enabled}
+        candleEnabled={rosary.preferences.candleEnabled}
+        onToggleCandle={() =>
+          rosary.updatePreferences({ candleEnabled: !rosary.preferences.candleEnabled })
+        }
+        onAdd={rosary.addIntention}
+        onToggleOffered={rosary.toggleIntentionOffered}
+        onRemove={rosary.removeIntention}
+        onClose={() => setIsIntentionsOpen(false)}
+      />
+
+      <CelebrationModal
+        isOpen={rosary.isCompletedModalOpen}
+        mysterySet={rosary.currentMysterySet}
+        completedCount={rosary.completedCount}
+        streakDays={rosary.streaks.currentStreak}
+        emausProfile={rosary.preferences.emaus}
+        onContemplate={() => {
+          rosary.setIsCompletedModalOpen(false);
+          rosary.updatePreferences({ cameraMode: 'overview' });
+        }}
+        onStartNew={() => {
+          rosary.resetRosary();
+          rosary.updatePreferences({ cameraMode: 'focus' });
+        }}
+      />
+
+      {/* Friendly iOS Safari PWA Install Guide */}
+      {isIosInstallTipOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cómo instalar Santo Rosario en iPhone o iPad"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-up"
+          onClick={() => setIsIosInstallTipOpen(false)}
+        >
+          <div
+            className="glass-sacred rounded-3xl max-w-sm w-full p-6 text-center space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-lg font-semibold text-amber-50">
+              Instalar en iPhone / iPad
+            </h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Toca el botón <strong className="text-amber-200">Compartir</strong> en Safari y elige{' '}
+              <strong className="text-amber-200">«Añadir a pantalla de inicio»</strong> para abrir{' '}
+              <em>Santo Rosario</em> como app y rezar incluso sin conexión.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsIosInstallTipOpen(false)}
+              className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-medium text-white cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;

@@ -1,0 +1,41 @@
+{
+  "name": "Santo Rosario — Interactivo 3D",
+  "short_name": "Santo Rosario",
+  "description": "Aplicación interactiva en 3D con Three.js para rezar el Santo Rosario con meditaciones, voz guiada, intenciones y música contemplativa.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070914",
+  "theme_color": "#070914",
+  "categories": ["lifestyle", "books", "education"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Rezar el Santo Rosario",
+      "short_name": "Rezar hoy",
+      "description": "Abrir los misterios recomendados de hoy",
+      "url": "/"
+    }
+  ]
+}
