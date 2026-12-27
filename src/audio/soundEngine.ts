@@ -1,8 +1,113 @@
+import { ElevenLabsModelId, VoiceProvider } from '../types/rosary';
+
 /**
- * Procedural Sacred Soundscape & Natural Neural Spanish Voice Service
- * Uses Web Audio API (no external audio assets required) + enhanced Web Speech API
- * with neural-voice ranking and contemplative phrase-by-phrase pacing.
+ * Procedural Sacred Soundscape + Hybrid AI Voice Service
+ * Supports 3 voice engines:
+ * 1. 'neural' (Free Microsoft Neural Spanish voices via /api/tts — no API key required, CDN + memory cached)
+ * 2. 'elevenlabs' (ElevenLabs studio AI voices via user's API key or Vercel ELEVENLABS_API_KEY, memory cached)
+ * 3. 'browser' (Local Web Speech API — 100% offline fallback with neural-voice ranking)
  */
+
+export interface FreeNeuralVoice {
+  id: string;
+  name: string;
+  region: string;
+  gender: 'Femenina' | 'Masculina';
+  style: string;
+}
+
+export interface ElevenLabsVoiceOption {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export const FREE_NEURAL_VOICES: FreeNeuralVoice[] = [
+  {
+    id: 'es-CO-SalomeNeural',
+    name: 'Salomé',
+    region: 'Colombia',
+    gender: 'Femenina',
+    style: 'Cálida, suave y serena',
+  },
+  {
+    id: 'es-CO-GonzaloNeural',
+    name: 'Gonzalo',
+    region: 'Colombia',
+    gender: 'Masculina',
+    style: 'Pausada, cercana y clara',
+  },
+  {
+    id: 'es-MX-DaliaNeural',
+    name: 'Dalia',
+    region: 'México',
+    gender: 'Femenina',
+    style: 'Dulce y contemplativa',
+  },
+  {
+    id: 'es-MX-JorgeNeural',
+    name: 'Jorge',
+    region: 'México',
+    gender: 'Masculina',
+    style: 'Firme y acogedora',
+  },
+  {
+    id: 'es-ES-ElviraNeural',
+    name: 'Elvira',
+    region: 'España',
+    gender: 'Femenina',
+    style: 'Clara y devota',
+  },
+  {
+    id: 'es-ES-AlvaroNeural',
+    name: 'Álvaro',
+    region: 'España',
+    gender: 'Masculina',
+    style: 'Solemne y reposada',
+  },
+  {
+    id: 'es-AR-ElenaNeural',
+    name: 'Elena',
+    region: 'Argentina',
+    gender: 'Femenina',
+    style: 'Expresiva y cálida',
+  },
+  {
+    id: 'es-US-PalomaNeural',
+    name: 'Paloma',
+    region: 'Latinoamérica',
+    gender: 'Femenina',
+    style: 'Neutral y apacible',
+  },
+];
+
+export const ELEVENLABS_PRESET_VOICES: ElevenLabsVoiceOption[] = [
+  {
+    id: 'EXAVITQu4vr4xnSDxMaL',
+    name: 'Sarah',
+    description: 'Femenina cálida y serena (Multilingüe)',
+  },
+  {
+    id: '21m00Tcm4TlvDq8ikWAM',
+    name: 'Rachel',
+    description: 'Femenina suave y natural (Multilingüe)',
+  },
+  {
+    id: 'onwK4e9ZLuTAKqWW03F9',
+    name: 'Daniel',
+    description: 'Masculina profunda y pausada (Multilingüe)',
+  },
+  {
+    id: 'XrExE9yKIg1WjnnlVkGX',
+    name: 'Matilda',
+    description: 'Femenina narrativa dulce (Multilingüe)',
+  },
+  {
+    id: 'JBFqnCBsd6RMkjVDRZzb',
+    name: 'George',
+    description: 'Masculina cálida narrativa (Multilingüe)',
+  },
+];
 
 export interface RankedSpanishVoice {
   uri: string;
@@ -17,7 +122,12 @@ export interface RankedSpanishVoice {
 }
 
 export interface VoiceSettings {
-  voiceURI: string; // '' = automatic best natural Spanish voice
+  provider: VoiceProvider;
+  neuralVoiceId: string;
+  elevenLabsApiKey: string;
+  elevenLabsVoiceId: string;
+  elevenLabsModel: ElevenLabsModelId;
+  voiceURI: string;
   rate: number;
   pitch: number;
 }
@@ -72,7 +182,6 @@ function scoreSpanishVoice(v: SpeechSynthesisVoice): {
   let qualityTier: 'natural' | 'high' | 'standard' = 'standard';
   let qualityLabel = 'Voz del sistema';
 
-  // Tier 1: True Neural / Online Natural / Siri / Enhanced voices
   if (/(natural|neural|wavenet|chirp)/i.test(name)) {
     score += 120;
     qualityTier = 'natural';
@@ -91,17 +200,18 @@ function scoreSpanishVoice(v: SpeechSynthesisVoice): {
     qualityLabel = 'Alta Calidad';
   }
 
-  // Prefer warm, renowned Spanish neural voices (Salomé CO, Dalia MX, Gonzalo CO, Álvaro ES, Elena AR, Paloma US)
-  if (/(salome|salomé|dalia|gonzalo|alvaro|álvaro|elena|paloma|jorge|paulina|mónica|monica|camila|lupe)/i.test(lower)) {
+  if (
+    /(salome|salomé|dalia|gonzalo|alvaro|álvaro|elena|paloma|jorge|paulina|mónica|monica|camila|lupe)/i.test(
+      lower
+    )
+  ) {
     score += 18;
   }
 
-  // Regional warmth boost (LatAm / Colombia / Mexico / Neutral Spanish)
   if (lang.includes('CO')) score += 14;
   else if (lang.includes('MX') || lang.includes('US') || lang.includes('419')) score += 10;
   else if (lang.includes('ES')) score += 7;
 
-  // Penalize legacy robotic SAPI5 desktop voices unless they are explicitly Natural/Online
   if (
     qualityTier === 'standard' &&
     /(helena|sabina|laura|pablo|raul|raúl)/i.test(lower) &&
@@ -113,6 +223,41 @@ function scoreSpanishVoice(v: SpeechSynthesisVoice): {
   return { score, qualityTier, qualityLabel };
 }
 
+export async function fetchElevenLabsAccountVoices(
+  apiKey: string
+): Promise<ElevenLabsVoiceOption[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) throw new Error('Ingresa tu API Key de ElevenLabs primero.');
+  const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+    headers: { 'xi-api-key': cleanKey },
+  });
+  if (!res.ok) {
+    throw new Error(
+      res.status === 401
+        ? 'API Key de ElevenLabs inválida o sin permisos.'
+        : `No se pudieron cargar las voces (${res.status}).`
+    );
+  }
+  const data = (await res.json()) as {
+    voices?: Array<{
+      voice_id: string;
+      name: string;
+      labels?: Record<string, string>;
+      category?: string;
+    }>;
+  };
+  const list = data.voices ?? [];
+  return list.slice(0, 30).map((v) => {
+    const accent = v.labels?.accent || v.labels?.language || '';
+    const desc = v.labels?.description || v.category || 'Voz de tu cuenta';
+    return {
+      id: v.voice_id,
+      name: v.name,
+      description: [desc, accent].filter(Boolean).join(' · '),
+    };
+  });
+}
+
 class RosarySoundEngine {
   private ctx: AudioContext | null = null;
   private ambientNodes: {
@@ -120,16 +265,30 @@ class RosarySoundEngine {
     oscillators: OscillatorNode[];
   } | null = null;
   private isAmbientRunning = false;
+
+  // Speech & AI audio playback state
   private isSpeaking = false;
+  private isLoadingAudio = false;
   private speechListeners = new Set<(speaking: boolean) => void>();
+  private loadingListeners = new Set<(loading: boolean) => void>();
   private voiceListListeners = new Set<(voices: RankedSpanishVoice[]) => void>();
   private voiceSettings: VoiceSettings = {
+    provider: 'neural',
+    neuralVoiceId: 'es-CO-SalomeNeural',
+    elevenLabsApiKey: '',
+    elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
+    elevenLabsModel: 'eleven_flash_v2_5',
     voiceURI: '',
     rate: 0.9,
     pitch: 0.98,
   };
+
   private speechSessionId = 0;
   private pauseTimer: number | null = null;
+  private activeAudio: HTMLAudioElement | null = null;
+  private activeFetchController: AbortController | null = null;
+  // In-memory MP3 blob cache: Ave María / Padre Nuestro synthesize once and replay instantaneously!
+  private audioBlobCache = new Map<string, string>();
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -145,6 +304,14 @@ class RosarySoundEngine {
     listener(this.isSpeaking);
     return () => {
       this.speechListeners.delete(listener);
+    };
+  }
+
+  public onVoiceLoadingChange(listener: (loading: boolean) => void): () => void {
+    this.loadingListeners.add(listener);
+    listener(this.isLoadingAudio);
+    return () => {
+      this.loadingListeners.delete(listener);
     };
   }
 
@@ -182,7 +349,7 @@ class RosarySoundEngine {
       .sort((a, b) => b.score - a.score);
   }
 
-  private resolveVoice(overrideURI?: string): SpeechSynthesisVoice | null {
+  private resolveBrowserVoice(overrideURI?: string): SpeechSynthesisVoice | null {
     const ranked = this.getSpanishVoices();
     if (ranked.length === 0) return null;
     const desiredURI = overrideURI !== undefined ? overrideURI : this.voiceSettings.voiceURI;
@@ -197,6 +364,12 @@ class RosarySoundEngine {
     if (this.isSpeaking === value) return;
     this.isSpeaking = value;
     this.speechListeners.forEach((fn) => fn(value));
+  }
+
+  private setLoading(value: boolean): void {
+    if (this.isLoadingAudio === value) return;
+    this.isLoadingAudio = value;
+    this.loadingListeners.forEach((fn) => fn(value));
   }
 
   private ensureContext(): AudioContext | null {
@@ -354,7 +527,7 @@ class RosarySoundEngine {
             o.stop();
             o.disconnect();
           } catch {
-            // ignore already stopped
+            // ignore
           }
         });
       }, 900);
@@ -363,26 +536,58 @@ class RosarySoundEngine {
     }
   }
 
-  /**
-   * Guided Spanish narration with natural neural-voice ranking and contemplative phrasing pauses.
-   */
-  public speak(
+  private playCachedOrFetchedAudio(
+    blobUrl: string,
+    sessionId: number,
+    onEnd?: () => void
+  ): void {
+    if (sessionId !== this.speechSessionId) return;
+
+    const audio = new Audio(blobUrl);
+    audio.volume = 1.0;
+    this.activeAudio = audio;
+
+    audio.onplay = () => {
+      if (sessionId !== this.speechSessionId) return;
+      this.setLoading(false);
+      this.setSpeaking(true);
+    };
+    audio.onended = () => {
+      if (sessionId !== this.speechSessionId) return;
+      this.activeAudio = null;
+      this.setSpeaking(false);
+      onEnd?.();
+    };
+    audio.onerror = () => {
+      if (sessionId !== this.speechSessionId) return;
+      this.activeAudio = null;
+      this.setLoading(false);
+      this.setSpeaking(false);
+    };
+
+    void audio.play().catch(() => {
+      if (sessionId !== this.speechSessionId) return;
+      this.setLoading(false);
+      this.setSpeaking(false);
+    });
+  }
+
+  private speakWithBrowserFallback(
     text: string,
+    sessionId: number,
     options?: { onEnd?: () => void; overrideVoiceURI?: string }
   ): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    this.stopSpeech();
+    if (sessionId !== this.speechSessionId) return;
 
-    const sessionId = ++this.speechSessionId;
-    // Split into serene sentence phrases so the voice breathes naturally instead of rushing
     const rawPhrases = text
       .split(/(?<=[.!?…;])\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
-
     const phrases = rawPhrases.length > 0 ? rawPhrases : [text];
-    const selectedVoice = this.resolveVoice(options?.overrideVoiceURI);
+    const selectedVoice = this.resolveBrowserVoice(options?.overrideVoiceURI);
 
+    this.setLoading(false);
     this.setSpeaking(true);
 
     const speakPhraseAt = (index: number) => {
@@ -398,15 +603,11 @@ class RosarySoundEngine {
       utterance.rate = this.voiceSettings.rate;
       utterance.pitch = this.voiceSettings.pitch;
       utterance.volume = 1.0;
-
-      if (selectedVoice) {
-        utterance.voice = selectedVoice;
-      }
+      if (selectedVoice) utterance.voice = selectedVoice;
 
       utterance.onend = () => {
         if (sessionId !== this.speechSessionId) return;
         if (index + 1 < phrases.length) {
-          // Gentle natural breathing pause between prayer sentences
           this.pauseTimer = window.setTimeout(() => speakPhraseAt(index + 1), 260);
         } else {
           this.setSpeaking(false);
@@ -425,15 +626,191 @@ class RosarySoundEngine {
     speakPhraseAt(0);
   }
 
+  /**
+   * Speaks prayer text using the configured engine (Free Neural AI, ElevenLabs, or Local Browser),
+   * with instant MP3 blob caching and graceful offline fallback.
+   */
+  public speak(
+    text: string,
+    options?: {
+      onEnd?: () => void;
+      onError?: (message: string) => void;
+      overrideProvider?: VoiceProvider;
+      overrideVoiceId?: string;
+      overrideVoiceURI?: string;
+    }
+  ): void {
+    if (typeof window === 'undefined') return;
+    this.stopSpeech();
+
+    const sessionId = ++this.speechSessionId;
+    const provider = options?.overrideProvider ?? this.voiceSettings.provider;
+    const cleanText = text.trim();
+    if (!cleanText) return;
+
+    // 1. Offline or explicit Browser engine
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (provider === 'browser' || isOffline) {
+      this.speakWithBrowserFallback(cleanText, sessionId, {
+        onEnd: options?.onEnd,
+        overrideVoiceURI: options?.overrideVoiceURI,
+      });
+      return;
+    }
+
+    // 2. Cloud Neural AI (Free) or ElevenLabs Studio
+    const voiceId =
+      options?.overrideVoiceId ??
+      (provider === 'elevenlabs'
+        ? this.voiceSettings.elevenLabsVoiceId
+        : this.voiceSettings.neuralVoiceId);
+
+    const cacheKey =
+      provider === 'elevenlabs'
+        ? `el|${voiceId}|${this.voiceSettings.elevenLabsModel}|${cleanText}`
+        : `neural|${voiceId}|${this.voiceSettings.rate.toFixed(2)}|${this.voiceSettings.pitch.toFixed(2)}|${cleanText}`;
+
+    const cachedUrl = this.audioBlobCache.get(cacheKey);
+    if (cachedUrl) {
+      this.playCachedOrFetchedAudio(cachedUrl, sessionId, options?.onEnd);
+      return;
+    }
+
+    const controller = new AbortController();
+    this.activeFetchController = controller;
+    this.setLoading(true);
+    // Signal speaking early so background music ducks gently right before voice starts
+    this.setSpeaking(true);
+
+    const runFetch = async () => {
+      try {
+        let response: Response;
+
+        if (provider === 'elevenlabs') {
+          const localKey = this.voiceSettings.elevenLabsApiKey.trim();
+          if (localKey) {
+            // Direct ElevenLabs synthesis with user's local API key
+            response = await fetch(
+              `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+              {
+                method: 'POST',
+                signal: controller.signal,
+                headers: {
+                  'xi-api-key': localKey,
+                  'Content-Type': 'application/json',
+                  Accept: 'audio/mpeg',
+                },
+                body: JSON.stringify({
+                  text: cleanText,
+                  model_id: this.voiceSettings.elevenLabsModel,
+                  voice_settings: {
+                    stability: 0.62,
+                    similarity_boost: 0.78,
+                    style: 0.14,
+                    use_speaker_boost: true,
+                  },
+                }),
+              }
+            );
+          } else {
+            // Try server-side Vercel ELEVENLABS_API_KEY
+            response = await fetch('/api/tts', {
+              method: 'POST',
+              signal: controller.signal,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                provider: 'elevenlabs',
+                text: cleanText,
+                voice: voiceId,
+                model: this.voiceSettings.elevenLabsModel,
+              }),
+            });
+          }
+        } else {
+          // Free Neural AI voice via GET /api/tts (Edge CDN cacheable!)
+          const params = new URLSearchParams({
+            provider: 'neural',
+            voice: voiceId,
+            rate: this.voiceSettings.rate.toFixed(2),
+            pitch: this.voiceSettings.pitch.toFixed(2),
+            text: cleanText,
+          });
+          response = await fetch(`/api/tts?${params.toString()}`, {
+            method: 'GET',
+            signal: controller.signal,
+          });
+        }
+
+        if (!response.ok) {
+          let errMsg = `Error de voz (${response.status})`;
+          try {
+            const j = (await response.json()) as { error?: string; detail?: { message?: string } };
+            errMsg = j.error || j.detail?.message || errMsg;
+          } catch {
+            // ignore non-json
+          }
+          throw new Error(errMsg);
+        }
+
+        const blob = await response.blob();
+        if (sessionId !== this.speechSessionId) return;
+
+        // Limit cache size gently (keep up to 80 unique prayers in memory)
+        if (this.audioBlobCache.size > 80) {
+          const oldestKey = this.audioBlobCache.keys().next().value;
+          if (oldestKey) {
+            const oldUrl = this.audioBlobCache.get(oldestKey);
+            if (oldUrl) URL.revokeObjectURL(oldUrl);
+            this.audioBlobCache.delete(oldestKey);
+          }
+        }
+
+        const blobUrl = URL.createObjectURL(blob);
+        this.audioBlobCache.set(cacheKey, blobUrl);
+        this.playCachedOrFetchedAudio(blobUrl, sessionId, options?.onEnd);
+      } catch (err) {
+        if (sessionId !== this.speechSessionId) return;
+        if ((err as Error)?.name === 'AbortError') return;
+
+        this.setLoading(false);
+        const msg = err instanceof Error ? err.message : 'Error al generar voz';
+        options?.onError?.(msg);
+
+        // Graceful fallback to local browser speech so prayer never stays silent unexpectedly
+        if (!options?.onError) {
+          this.speakWithBrowserFallback(cleanText, sessionId, { onEnd: options?.onEnd });
+        } else {
+          this.setSpeaking(false);
+        }
+      }
+    };
+
+    void runFetch();
+  }
+
   public stopSpeech(): void {
     this.speechSessionId += 1;
     if (this.pauseTimer !== null) {
       window.clearTimeout(this.pauseTimer);
       this.pauseTimer = null;
     }
+    if (this.activeFetchController) {
+      this.activeFetchController.abort();
+      this.activeFetchController = null;
+    }
+    if (this.activeAudio) {
+      try {
+        this.activeAudio.pause();
+        this.activeAudio.src = '';
+      } catch {
+        // ignore
+      }
+      this.activeAudio = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
+    this.setLoading(false);
     this.setSpeaking(false);
   }
 }

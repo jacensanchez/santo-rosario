@@ -117,11 +117,19 @@ export interface PrayerHistoryEntry {
   mysterySetId: MysterySetId;
 }
 
+export type VoiceProvider = 'neural' | 'elevenlabs' | 'browser';
+export type ElevenLabsModelId = 'eleven_flash_v2_5' | 'eleven_multilingual_v2';
+
 export interface RosaryPreferences {
   soundEnabled: boolean;
   ambientEnabled: boolean;
   voiceEnabled: boolean;
-  voiceURI: string; // '' = auto-pick best natural/neural Spanish voice
+  voiceProvider: VoiceProvider;
+  neuralVoiceId: string;
+  elevenLabsApiKey: string;
+  elevenLabsVoiceId: string;
+  elevenLabsModel: ElevenLabsModelId;
+  voiceURI: string; // '' = auto-pick best local browser voice (offline fallback)
   voiceRate: number; // 0.75..1.15, default 0.90 (serene natural cadence)
   voicePitch: number; // 0.85..1.15, default 0.98
   hapticsEnabled: boolean;

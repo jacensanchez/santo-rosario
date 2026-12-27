@@ -36,11 +36,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept YouTube / streaming / dev HMR websocket requests
+  // Never intercept YouTube / TTS API / streaming / dev HMR requests
   if (
     url.hostname.includes('youtube.com') ||
     url.hostname.includes('ytimg.com') ||
     url.hostname.includes('googlevideo.com') ||
+    url.hostname.includes('elevenlabs.io') ||
+    url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/@vite') ||
     url.pathname.startsWith('/@react-refresh') ||
     url.pathname.startsWith('/src/')

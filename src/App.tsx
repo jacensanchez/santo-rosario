@@ -53,14 +53,28 @@ export const App: React.FC = () => {
     };
   }, [rosary.preferences.ambientEnabled]);
 
-  // Sync natural voice selection, cadence, and pitch with Web Speech engine
+  // Sync hybrid AI voice settings (Free Neural, ElevenLabs, or Browser) with audio engine
   useEffect(() => {
     soundEngine.setVoiceSettings({
+      provider: rosary.preferences.voiceProvider,
+      neuralVoiceId: rosary.preferences.neuralVoiceId,
+      elevenLabsApiKey: rosary.preferences.elevenLabsApiKey,
+      elevenLabsVoiceId: rosary.preferences.elevenLabsVoiceId,
+      elevenLabsModel: rosary.preferences.elevenLabsModel,
       voiceURI: rosary.preferences.voiceURI,
       rate: rosary.preferences.voiceRate,
       pitch: rosary.preferences.voicePitch,
     });
-  }, [rosary.preferences.voiceURI, rosary.preferences.voiceRate, rosary.preferences.voicePitch]);
+  }, [
+    rosary.preferences.voiceProvider,
+    rosary.preferences.neuralVoiceId,
+    rosary.preferences.elevenLabsApiKey,
+    rosary.preferences.elevenLabsVoiceId,
+    rosary.preferences.elevenLabsModel,
+    rosary.preferences.voiceURI,
+    rosary.preferences.voiceRate,
+    rosary.preferences.voicePitch,
+  ]);
 
   // Guided voice auto-narration when voiceEnabled is active and step changes
   useEffect(() => {
@@ -455,13 +469,25 @@ export const App: React.FC = () => {
       <VoiceSettingsModal
         isOpen={isVoiceModalOpen}
         voiceEnabled={rosary.preferences.voiceEnabled}
+        voiceProvider={rosary.preferences.voiceProvider}
+        neuralVoiceId={rosary.preferences.neuralVoiceId}
+        elevenLabsApiKey={rosary.preferences.elevenLabsApiKey}
+        elevenLabsVoiceId={rosary.preferences.elevenLabsVoiceId}
+        elevenLabsModel={rosary.preferences.elevenLabsModel}
         selectedVoiceURI={rosary.preferences.voiceURI}
         voiceRate={rosary.preferences.voiceRate}
         voicePitch={rosary.preferences.voicePitch}
         onToggleVoiceEnabled={() =>
           rosary.updatePreferences({ voiceEnabled: !rosary.preferences.voiceEnabled })
         }
-        onSelectVoice={(voiceURI) => rosary.updatePreferences({ voiceURI })}
+        onChangeProvider={(voiceProvider) => rosary.updatePreferences({ voiceProvider })}
+        onSelectNeuralVoice={(neuralVoiceId) => rosary.updatePreferences({ neuralVoiceId })}
+        onChangeElevenLabsKey={(elevenLabsApiKey) => rosary.updatePreferences({ elevenLabsApiKey })}
+        onSelectElevenLabsVoice={(elevenLabsVoiceId) =>
+          rosary.updatePreferences({ elevenLabsVoiceId })
+        }
+        onChangeElevenLabsModel={(elevenLabsModel) => rosary.updatePreferences({ elevenLabsModel })}
+        onSelectBrowserVoice={(voiceURI) => rosary.updatePreferences({ voiceURI })}
         onChangeRate={(voiceRate) => rosary.updatePreferences({ voiceRate })}
         onChangePitch={(voicePitch) => rosary.updatePreferences({ voicePitch })}
         onClose={() => setIsVoiceModalOpen(false)}
