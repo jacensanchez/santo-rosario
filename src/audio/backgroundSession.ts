@@ -1,5 +1,3 @@
-import { getSanctuaryLoopWavUrl } from './backgroundMusicTrack';
-
 export interface MediaSessionHandlers {
   onPlay?: () => void;
   onPause?: () => void;
@@ -8,18 +6,12 @@ export interface MediaSessionHandlers {
 }
 
 /**
- * Native HTML5 <audio> Background Continuity & Media Session API Controller.
- *
- * Why this matters on mobile (Android Chrome / iOS Safari / PWA):
- * - Cross-origin YouTube iframes are intentionally paused by YouTube when the user leaves the app
- *   or locks the phone screen.
- * - A real HTML5 <audio> element with Media Session metadata stays alive in the background, shows
- *   native lock-screen controls (Play/Pause/Next/Prev), keeps background music playing smoothly
- *   when leaving the app, and prevents mobile OS from suspending the PWA during Auto-Pray.
+ * Native HTML5 <audio> controller for direct audio streams (.mp3 / .m4a / radio URLs)
+ * plus OS Lock-Screen Media Session API controls (Play/Pause/Next/Prev).
  */
 class BackgroundAudioSession {
   private audioEl: HTMLAudioElement | null = null;
-  private mode: 'idle' | 'sanctuary-handoff' | 'direct-stream' = 'idle';
+  private isDirectActive = false;
   private targetVolume = 0.22;
   private isDucked = false;
   private rampTimer: number | null = null;
@@ -43,7 +35,7 @@ class BackgroundAudioSession {
     return this.isDucked ? Math.max(0.03, base * 0.3) : base;
   }
 
-  private rampGainTo(target: number, durationMs = 450): void {
+  private rampGainTo(target: number, durationMs = 300): void {
     const audio = this.audioEl;
     if (!audio) return;
 
@@ -97,67 +89,7 @@ class BackgroundAudioSession {
     }
   }
 
-  /**
-   * Primes the HTML5 <audio> element during a user gesture (at near-silent gain)
-   * so mobile iOS/Android allows seamless handoff when the user leaves the app.
-   */
-  public primeForBackground(volumePercent: number): void {
-    const audio = this.ensureAudioElement();
-    if (!audio) return;
-    this.targetVolume = Math.max(0, Math.min(1, volumePercent / 100));
-
-    if (this.mode === 'direct-stream') return;
-
-    const wavUrl = getSanctuaryLoopWavUrl();
-    if (audio.src !== wavUrl) {
-      audio.src = wavUrl;
-      audio.loop = true;
-    }
-
-    // Keep barely-inaudible heartbeat while YouTube plays in foreground so OS audio session stays open
-    audio.volume = 0.001;
-    if (audio.paused) {
-      void audio.play().catch(() => {
-        // will unlock on next gesture
-      });
-    }
-  }
-
-  /** Seamless musical handoff when app moves to background on mobile and YouTube pauses */
-  public enterBackgroundHandoff(volumePercent: number): void {
-    const audio = this.ensureAudioElement();
-    if (!audio || this.mode === 'direct-stream') return;
-
-    this.mode = 'sanctuary-handoff';
-    this.targetVolume = Math.max(0, Math.min(1, volumePercent / 100));
-
-    const wavUrl = getSanctuaryLoopWavUrl();
-    if (audio.src !== wavUrl) {
-      audio.src = wavUrl;
-      audio.loop = true;
-    }
-
-    if (audio.paused) {
-      audio.volume = 0.01;
-      void audio.play().catch(() => {});
-    }
-    this.rampGainTo(this.getEffectiveGain(), 550);
-  }
-
-  /** Smoothly lowers sanctuary handoff back to quiet keep-alive when YouTube resumes in foreground */
-  public exitBackgroundHandoff(keepSessionAlive: boolean): void {
-    const audio = this.audioEl;
-    if (!audio || this.mode === 'direct-stream') return;
-
-    this.mode = 'idle';
-    if (keepSessionAlive) {
-      this.rampGainTo(0.001, 450);
-    } else {
-      this.stopAll();
-    }
-  }
-
-  /** Play a direct audio URL (.mp3 / .m4a / .ogg / stream) natively in BOTH foreground & background */
+  /** Play a direct audio URL (.mp3 / .m4a / .ogg / radio stream) natively in foreground & background */
   public playDirectUrl(
     url: string,
     volumePercent: number,
@@ -166,7 +98,7 @@ class BackgroundAudioSession {
     const audio = this.ensureAudioElement();
     if (!audio) return;
 
-    this.mode = 'direct-stream';
+    this.isDirectActive = true;
     this.targetVolume = Math.max(0, Math.min(1, volumePercent / 100));
     audio.loop = true;
 
@@ -186,30 +118,26 @@ class BackgroundAudioSession {
 
   public setVolumePercent(volumePercent: number, isMuted = false): void {
     this.targetVolume = isMuted ? 0 : Math.max(0, Math.min(1, volumePercent / 100));
-    if (this.mode === 'sanctuary-handoff' || this.mode === 'direct-stream') {
+    if (this.isDirectActive) {
       this.rampGainTo(this.getEffectiveGain(), 260);
     }
   }
 
   public setSpeechDucking(ducked: boolean): void {
     this.isDucked = ducked;
-    if (this.mode === 'sanctuary-handoff' || this.mode === 'direct-stream') {
+    if (this.isDirectActive) {
       this.rampGainTo(this.getEffectiveGain(), 280);
     }
   }
 
-  public isPlayingDirectStream(): boolean {
-    return this.mode === 'direct-stream' && Boolean(this.audioEl && !this.audioEl.paused);
-  }
-
   public pauseDirectStream(): void {
-    if (this.audioEl && this.mode === 'direct-stream') {
+    if (this.audioEl && this.isDirectActive) {
       this.audioEl.pause();
     }
   }
 
   public stopAll(): void {
-    this.mode = 'idle';
+    this.isDirectActive = false;
     if (this.rampTimer !== null) {
       window.clearInterval(this.rampTimer);
       this.rampTimer = null;

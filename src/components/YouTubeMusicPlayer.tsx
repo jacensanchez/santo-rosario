@@ -402,37 +402,25 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     onPlayingStateChange?.(isPlaying || isPrebuffering);
   }, [isPlaying, isPrebuffering, onPlayingStateChange]);
 
-  // Mobile Background Continuity (Visibility Change + Media Session Lock-Screen Controls):
-  // YouTube pauses its cross-origin iframe when leaving the app or locking the phone screen.
-  // We keep a primed HTML5 <audio> Media Session so contemplative music continues seamlessly
-  // in the background alongside spoken prayers, and resumes YouTube automatically on return!
+  // Auto-resume YouTube seamlessly when returning to the app if the mobile browser paused it in background
   useEffect(() => {
     const onVisibilityChange = () => {
       if (queuePhaseRef.current === 'direct') return;
 
-      if (document.visibilityState === 'hidden') {
-        if (userWantsPlayRef.current && !userPausedManuallyRef.current) {
-          backgroundAudioSession.enterBackgroundHandoff(volumeRef.current);
-          backgroundAudioSession.updateMediaSession({
-            title: `${trackTitle} · Segundo plano`,
-            artist: 'Santo Rosario · Continuidad musical',
-            album: 'Santo Rosario 3D',
-            playing: true,
-          });
-        }
-      } else if (document.visibilityState === 'visible') {
-        if (userWantsPlayRef.current && !userPausedManuallyRef.current) {
-          backgroundAudioSession.exitBackgroundHandoff(true);
-          try {
-            const p = playerRef.current;
-            if (p) {
-              p.unMute();
-              p.playVideo();
-              rampVolumeTo(getDesiredVolume(), 500);
-            }
-          } catch {
-            // ignore
+      if (
+        document.visibilityState === 'visible' &&
+        userWantsPlayRef.current &&
+        !userPausedManuallyRef.current
+      ) {
+        try {
+          const p = playerRef.current;
+          if (p) {
+            p.unMute();
+            p.playVideo();
+            rampVolumeTo(getDesiredVolume(), 450);
           }
+        } catch {
+          // ignore
         }
       }
     };
@@ -441,7 +429,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [trackTitle, getDesiredVolume, rampVolumeTo]);
+  }, [getDesiredVolume, rampVolumeTo]);
 
   // Keep native OS Lock-Screen Media Session metadata & controls synchronized
   useEffect(() => {
@@ -461,11 +449,8 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
             if (st?.directAudioUrl) {
               backgroundAudioSession.playDirectUrl(st.directAudioUrl, volumeRef.current);
             }
-          } else if (document.visibilityState === 'hidden') {
-            backgroundAudioSession.enterBackgroundHandoff(volumeRef.current);
           } else {
             playerRef.current?.playVideo();
-            backgroundAudioSession.primeForBackground(volumeRef.current);
           }
         },
         onPause: () => {
@@ -490,20 +475,14 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   }, [trackTitle, trackAuthor, isPlaying, customStations, advanceDefaultQueue]);
 
   // If browser autoplay policy blocked audio on initial load, start smoothly on the user's very first interaction anywhere
-  // AND prime the native HTML5 background audio session so switching apps on mobile never loses music!
   useEffect(() => {
-    if (!isReady || userPausedManuallyRef.current) return;
+    if (!isReady || isPlaying || userPausedManuallyRef.current) return;
 
     const unlockPlayback = (ev: Event) => {
       if (userPausedManuallyRef.current) return;
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.('[aria-label="Reproductor de música de fondo"]')) return;
 
-      if (queuePhaseRef.current !== 'direct') {
-        backgroundAudioSession.primeForBackground(volumeRef.current);
-      }
-
-      if (isPlaying) return;
       const player = playerRef.current;
       if (!player) return;
       userWantsPlayRef.current = true;
@@ -778,7 +757,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     userWantsPlayRef.current = true;
 
     if (activeStationId === DEFAULT_STATION_ID) {
-      backgroundAudioSession.exitBackgroundHandoff(true);
+      backgroundAudioSession.stopAll();
       queuePhaseRef.current = 'priority';
       priorityIndexRef.current = 0;
       player.loadVideoById(PRIORITY_TRACK_IDS[0]);
@@ -820,7 +799,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       return;
     }
 
-    backgroundAudioSession.exitBackgroundHandoff(true);
+    backgroundAudioSession.stopAll();
     queuePhaseRef.current = 'custom';
     if (station.playlistId) {
       player.loadPlaylist({ listType: 'playlist', list: station.playlistId, index: 0 });
@@ -892,7 +871,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       backgroundAudioSession.stopAll();
     } else {
       userPausedManuallyRef.current = false;
-      backgroundAudioSession.primeForBackground(volumeRef.current);
       startWithSmartBuffer(player);
     }
   };
@@ -1177,7 +1155,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
                     Atenuado por lectura
                   </span>
                 ) : (
-                  <span>2º plano + anti-cortes</span>
+                  <span>Anti-cortes activo</span>
                 )}
               </div>
             </div>
