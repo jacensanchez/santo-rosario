@@ -12,22 +12,24 @@ export function usePwaInstall() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [isIosDevice, setIsIosDevice] = useState(false);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Detect standalone installed state
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(standalone);
 
-    // Detect iOS Safari (which uses manual Share -> Add to Home Screen)
     const ua = window.navigator.userAgent;
     const isIos = /iPad|iPhone|iPod/.test(ua) && !('MSStream' in window);
     setIsIosDevice(isIos);
 
-    // Register Service Worker for offline PWA support
+    // Detect WhatsApp / Instagram / Facebook / Messenger in-app browsers
+    const inApp = /(WhatsApp|FBAN|FBAV|Instagram|Line\/|wv\))/i.test(ua);
+    setIsInAppBrowser(inApp);
+
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(() => {
@@ -62,7 +64,9 @@ export function usePwaInstall() {
     };
   }, []);
 
-  const promptInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'ios' | 'unavailable'> => {
+  const promptInstall = useCallback(async (): Promise<
+    'accepted' | 'dismissed' | 'ios' | 'manual'
+  > => {
     if (deferredPrompt) {
       await deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
@@ -71,15 +75,17 @@ export function usePwaInstall() {
       }
       return choice.outcome;
     }
-    if (isIosDevice && !isInstalled) {
+    if (isIosDevice) {
       return 'ios';
     }
-    return 'unavailable';
-  }, [deferredPrompt, isIosDevice, isInstalled]);
+    return 'manual';
+  }, [deferredPrompt, isIosDevice]);
 
   return {
     canInstallNative: deferredPrompt !== null && !isInstalled,
+    showInstallOption: !isInstalled,
     isIosInstallable: isIosDevice && !isInstalled,
+    isInAppBrowser,
     isInstalled,
     isOnline,
     promptInstall,

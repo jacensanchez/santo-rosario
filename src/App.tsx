@@ -42,7 +42,7 @@ export const App: React.FC = () => {
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [isRosaryLoaded, setIsRosaryLoaded] = useState(false);
   const [isStartupMusicSettled, setIsStartupMusicSettled] = useState(false);
-  const [isIosInstallTipOpen, setIsIosInstallTipOpen] = useState(false);
+  const [installGuideMode, setInstallGuideMode] = useState<'ios' | 'manual' | null>(null);
   const [burstNonce, setBurstNonce] = useState(0);
   const [autoPrayStatus, setAutoPrayStatus] = useState<AutoPrayStatus>({
     active: false,
@@ -250,7 +250,7 @@ export const App: React.FC = () => {
       isIntentionsOpen ||
       isAboutOpen ||
       isMobileMenuOpen ||
-      isIosInstallTipOpen ||
+      installGuideMode !== null ||
       rosary.isCompletedModalOpen;
 
     // Coordinated startup sequence: Rosary 3D loaded -> Music started/settled -> Auto-Pray begins!
@@ -339,7 +339,7 @@ export const App: React.FC = () => {
     isIntentionsOpen,
     isAboutOpen,
     isMobileMenuOpen,
-    isIosInstallTipOpen,
+    installGuideMode,
     isRosaryLoaded,
     isStartupMusicSettled,
   ]);
@@ -375,8 +375,8 @@ export const App: React.FC = () => {
 
   const handleInstallApp = useCallback(async () => {
     const res = await pwa.promptInstall();
-    if (res === 'ios') {
-      setIsIosInstallTipOpen(true);
+    if (res === 'ios' || res === 'manual') {
+      setInstallGuideMode(res);
     }
   }, [pwa]);
 
@@ -391,7 +391,7 @@ export const App: React.FC = () => {
         isAppearanceOpen ||
         isIntentionsOpen ||
         isAboutOpen ||
-        isIosInstallTipOpen ||
+        installGuideMode !== null ||
         rosary.isCompletedModalOpen
       ) {
         return;
@@ -424,7 +424,7 @@ export const App: React.FC = () => {
     isAppearanceOpen,
     isIntentionsOpen,
     isAboutOpen,
-    isIosInstallTipOpen,
+    installGuideMode,
     rosary,
   ]);
 
@@ -715,7 +715,7 @@ export const App: React.FC = () => {
         preferences={rosary.preferences}
         currentStreak={rosary.streaks.currentStreak}
         intentionsCount={activeIntentionsCount}
-        canInstallApp={pwa.canInstallNative || pwa.isIosInstallable}
+        canInstallApp={pwa.showInstallOption}
         onClose={() => setIsMobileMenuOpen(false)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenEmaus={() => setIsEmausOpen(true)}
@@ -761,31 +761,67 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Friendly iOS Safari PWA Install Guide */}
-      {isIosInstallTipOpen && (
+      {/* Smart PWA Install Guide (for WhatsApp WebView, iOS Safari, or browsers before native prompt) */}
+      {installGuideMode !== null && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Cómo instalar Santo Rosario en iPhone o iPad"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-up"
-          onClick={() => setIsIosInstallTipOpen(false)}
+          aria-label="Cómo instalar Santo Rosario en tu teléfono"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-fade-up"
+          onClick={() => setInstallGuideMode(null)}
         >
           <div
-            className="glass-sacred rounded-3xl max-w-sm w-full p-6 text-center space-y-3"
+            className="glass-sacred rounded-3xl max-w-sm w-full p-6 text-left space-y-4 border border-amber-300/20"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-display text-lg font-semibold text-amber-50">
-              Instalar en iPhone / iPad
-            </h3>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Toca el botón <strong className="text-amber-200">Compartir</strong> en Safari y elige{' '}
-              <strong className="text-amber-200">«Añadir a pantalla de inicio»</strong> para abrir{' '}
-              <em>Santo Rosario</em> como app y rezar incluso sin conexión.
-            </p>
+            <div className="text-center">
+              <h3 className="font-display text-lg font-semibold text-amber-50">
+                {installGuideMode === 'ios'
+                  ? 'Instalar en iPhone / iPad'
+                  : 'Instalar Santo Rosario'}
+              </h3>
+              <p className="text-xs text-amber-200/80 mt-0.5">
+                Ábrela como App desde tu pantalla de inicio
+              </p>
+            </div>
+
+            {installGuideMode === 'ios' ? (
+              <ol className="text-sm text-slate-200 space-y-2.5 leading-relaxed list-decimal list-inside">
+                {pwa.isInAppBrowser && (
+                  <li>
+                    Si abriste este enlace desde <strong className="text-amber-200">WhatsApp</strong>,
+                    toca el ícono de <strong className="text-amber-200">Safari</strong> (abajo a la
+                    derecha).
+                  </li>
+                )}
+                <li>
+                  Toca el botón <strong className="text-amber-200">Compartir</strong> (cuadro con
+                  flecha hacia arriba) en Safari.
+                </li>
+                <li>
+                  Elige <strong className="text-amber-200">«Añadir a pantalla de inicio»</strong> y
+                  toca <strong className="text-amber-200">Añadir</strong>.
+                </li>
+              </ol>
+            ) : (
+              <ol className="text-sm text-slate-200 space-y-2.5 leading-relaxed list-decimal list-inside">
+                <li>
+                  Si abriste este enlace desde <strong className="text-amber-200">WhatsApp</strong>,
+                  toca los tres puntos <strong className="text-amber-200">⋮</strong> (arriba a la
+                  derecha) y elige <strong className="text-amber-200">«Abrir en Chrome»</strong>.
+                </li>
+                <li>
+                  En Chrome, toca <strong className="text-amber-200">⋮</strong> y selecciona{' '}
+                  <strong className="text-amber-200">«Instalar aplicación»</strong> o{' '}
+                  <strong className="text-amber-200">«Añadir a pantalla de inicio»</strong>.
+                </li>
+              </ol>
+            )}
+
             <button
               type="button"
-              onClick={() => setIsIosInstallTipOpen(false)}
-              className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-medium text-white cursor-pointer"
+              onClick={() => setInstallGuideMode(null)}
+              className="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 text-sm font-semibold hover:brightness-110 transition-all cursor-pointer"
             >
               Entendido
             </button>
