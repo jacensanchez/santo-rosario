@@ -124,6 +124,8 @@ export interface RosaryPreferences {
   soundEnabled: boolean;
   ambientEnabled: boolean;
   voiceEnabled: boolean;
+  autoPrayEnabled: boolean;
+  autoPrayDelaySec: number; // 2..10 seconds pause before starting & between prayers
   voiceProvider: VoiceProvider;
   neuralVoiceId: string;
   elevenLabsApiKey: string;

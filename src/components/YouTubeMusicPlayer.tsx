@@ -196,7 +196,9 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   const currentAppliedVolRef = useRef<number>(0);
   const volRampTimerRef = useRef<number | null>(null);
   const errorSkipsRef = useRef<number>(0);
-  const userWantsPlayRef = useRef<boolean>(false);
+  const userWantsPlayRef = useRef<boolean>(true);
+  const userPausedManuallyRef = useRef<boolean>(false);
+  const autoStartAttemptedRef = useRef<boolean>(false);
   const isPrebufferingRef = useRef<boolean>(false);
   const bufferingStartedAtRef = useRef<number | null>(null);
   const softRecoveredRef = useRef<boolean>(false);
@@ -344,6 +346,36 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     onPlayingStateChange?.(isPlaying || isPrebuffering);
   }, [isPlaying, isPrebuffering, onPlayingStateChange]);
 
+  // If browser autoplay policy blocked audio on initial load, start smoothly on the user's very first interaction anywhere
+  useEffect(() => {
+    if (!isReady || isPlaying || userPausedManuallyRef.current) return;
+
+    const unlockPlayback = (ev: Event) => {
+      if (userPausedManuallyRef.current) return;
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest?.('[aria-label="Reproductor de música de fondo"]')) return;
+      const player = playerRef.current;
+      if (!player) return;
+      userWantsPlayRef.current = true;
+      try {
+        player.unMute();
+        currentAppliedVolRef.current = 0;
+        player.setVolume(0);
+        player.playVideo();
+        rampVolumeTo(getDesiredVolume(), 650);
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockPlayback, { once: true, capture: true });
+    window.addEventListener('keydown', unlockPlayback, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockPlayback, { capture: true });
+      window.removeEventListener('keydown', unlockPlayback, { capture: true });
+    };
+  }, [isReady, isPlaying, getDesiredVolume, rampVolumeTo]);
+
   // Smoothly ramp YouTube player volume whenever user volume, mute, or voice ducking changes
   useEffect(() => {
     if (!isReady || isPrebufferingRef.current) return;
@@ -464,6 +496,21 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
               setIsReady(true);
               setErrorMsg(null);
               syncTrackMetadata(e.target);
+
+              // Attempt automatic music playback on app load (respecting user manual pause)
+              if (!autoStartAttemptedRef.current && !userPausedManuallyRef.current) {
+                autoStartAttemptedRef.current = true;
+                userWantsPlayRef.current = true;
+                try {
+                  currentAppliedVolRef.current = 0;
+                  e.target.unMute();
+                  e.target.setVolume(0);
+                  e.target.playVideo();
+                  rampVolumeTo(getDesiredVolume(), 900);
+                } catch {
+                  // Browser autoplay policy blocked unmuted playback -> handled by first-gesture unlock below
+                }
+              }
             },
             onStateChange: (e) => {
               if (cancelled) return;
@@ -644,6 +691,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     const player = playerRef.current;
     if (!player || !isReady) return;
     if (isPlaying || isPrebuffering) {
+      userPausedManuallyRef.current = true;
       userWantsPlayRef.current = false;
       isPrebufferingRef.current = false;
       bufferingStartedAtRef.current = null;
@@ -652,6 +700,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       setIsPlaying(false);
       player.pauseVideo();
     } else {
+      userPausedManuallyRef.current = false;
       startWithSmartBuffer(player);
     }
   };

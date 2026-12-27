@@ -30,6 +30,8 @@ const DEFAULT_PREFS: RosaryPreferences = {
   soundEnabled: true,
   ambientEnabled: false,
   voiceEnabled: false,
+  autoPrayEnabled: false,
+  autoPrayDelaySec: 3,
   voiceProvider: 'neural',
   neuralVoiceId: 'es-CO-SalomeNeural',
   elevenLabsApiKey: '',

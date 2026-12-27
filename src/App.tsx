@@ -8,7 +8,7 @@ import { IntentionsDrawer } from './components/IntentionsDrawer';
 import { JourneyModal } from './components/JourneyModal';
 import { MobileMenuSheet } from './components/MobileMenuSheet';
 import { MysterySelectorModal } from './components/MysterySelectorModal';
-import { PrayerCard } from './components/PrayerCard';
+import { PrayerCard, type AutoPrayStatus } from './components/PrayerCard';
 import { RosaryCanvas, RosaryCanvasHandle } from './components/RosaryCanvas';
 import { TopNavBar } from './components/TopNavBar';
 import { VoiceSettingsModal } from './components/VoiceSettingsModal';
@@ -41,6 +41,16 @@ export const App: React.FC = () => {
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [isIosInstallTipOpen, setIsIosInstallTipOpen] = useState(false);
   const [burstNonce, setBurstNonce] = useState(0);
+  const [autoPrayStatus, setAutoPrayStatus] = useState<AutoPrayStatus>({
+    active: false,
+    phase: 'idle',
+    secondsLeft: 0,
+  });
+  const justAutoAdvancedRef = useRef(false);
+  const autoTimersRef = useRef<{ timeoutId: number | null; intervalId: number | null }>({
+    timeoutId: null,
+    intervalId: null,
+  });
 
   const recommendedToday = getRecommendedMysterySetId();
   const isRecommendedToday = rosary.mysterySetId === recommendedToday;
@@ -76,14 +86,47 @@ export const App: React.FC = () => {
     rosary.preferences.voicePitch,
   ]);
 
-  // Guided voice auto-narration when voiceEnabled is active and step changes
+  // Guided voice auto-narration when voiceEnabled is active (skipped when Auto-Pray manages timing)
   useEffect(() => {
+    if (rosary.preferences.autoPrayEnabled) return;
     if (rosary.preferences.voiceEnabled) {
       soundEngine.speak(rosary.currentStep.spokenText);
     } else {
       soundEngine.stopSpeech();
     }
-  }, [rosary.preferences.voiceEnabled, rosary.currentStep]);
+  }, [rosary.preferences.voiceEnabled, rosary.preferences.autoPrayEnabled, rosary.currentStep]);
+
+  // Keep mobile screen awake while hands-free Auto-Pray mode is active (Wake Lock API)
+  useEffect(() => {
+    if (!rosary.preferences.autoPrayEnabled) return;
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    let cancelled = false;
+
+    const requestLock = async () => {
+      try {
+        const nav = navigator as unknown as {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && !cancelled) {
+          sentinel = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // ignore unsupported browsers
+      }
+    };
+
+    void requestLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void requestLock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      void sentinel?.release?.();
+    };
+  }, [rosary.preferences.autoPrayEnabled]);
 
   // Daily Prayer Reminder scheduler (runs while app is open / installed PWA)
   useEffect(() => {
@@ -142,6 +185,9 @@ export const App: React.FC = () => {
     setBurstNonce((n) => n + 1);
 
     if (finished) {
+      if (rosary.preferences.autoPrayEnabled) {
+        rosary.updatePreferences({ autoPrayEnabled: false });
+      }
       triggerHapticCompletion(rosary.preferences.hapticsEnabled);
       if (rosary.preferences.soundEnabled) {
         soundEngine.playCompletionChord();
@@ -167,6 +213,119 @@ export const App: React.FC = () => {
       }
     }
   }, [rosary]);
+
+  const handleNextRef = useRef(handleNext);
+  handleNextRef.current = handleNext;
+
+  // Hands-Free Auto-Pray State Machine:
+  // 1) Wait a few seconds before starting -> 2) Speak current prayer -> 3) Wait a few seconds -> 4) Advance automatically
+  useEffect(() => {
+    const clearAutoTimers = () => {
+      if (autoTimersRef.current.timeoutId !== null) {
+        window.clearTimeout(autoTimersRef.current.timeoutId);
+        autoTimersRef.current.timeoutId = null;
+      }
+      if (autoTimersRef.current.intervalId !== null) {
+        window.clearInterval(autoTimersRef.current.intervalId);
+        autoTimersRef.current.intervalId = null;
+      }
+    };
+
+    const isModalBlocking =
+      isMysteryModalOpen ||
+      isEmausOpen ||
+      isJourneyOpen ||
+      isVoiceModalOpen ||
+      isAppearanceOpen ||
+      isIntentionsOpen ||
+      isMobileMenuOpen ||
+      isIosInstallTipOpen ||
+      rosary.isCompletedModalOpen;
+
+    if (!rosary.preferences.autoPrayEnabled || isModalBlocking) {
+      clearAutoTimers();
+      if (!rosary.preferences.autoPrayEnabled) {
+        justAutoAdvancedRef.current = false;
+        setAutoPrayStatus({ active: false, phase: 'idle', secondsLeft: 0 });
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const delaySec = Math.max(1, rosary.preferences.autoPrayDelaySec || 3);
+    const cameFromAutoAdvance = justAutoAdvancedRef.current;
+    justAutoAdvancedRef.current = false;
+
+    const startCountdown = (
+      phase: 'pre-delay' | 'post-delay',
+      durationMs: number,
+      onDone: () => void
+    ) => {
+      clearAutoTimers();
+      const endAt = Date.now() + durationMs;
+      setAutoPrayStatus({
+        active: true,
+        phase,
+        secondsLeft: Math.max(1, Math.ceil(durationMs / 1000)),
+      });
+
+      autoTimersRef.current.intervalId = window.setInterval(() => {
+        if (cancelled) return;
+        const left = Math.max(1, Math.ceil((endAt - Date.now()) / 1000));
+        setAutoPrayStatus({ active: true, phase, secondsLeft: left });
+      }, 250);
+
+      autoTimersRef.current.timeoutId = window.setTimeout(() => {
+        clearAutoTimers();
+        if (!cancelled) onDone();
+      }, durationMs);
+    };
+
+    const beginSpeakingStep = () => {
+      if (cancelled) return;
+      setAutoPrayStatus({ active: true, phase: 'speaking', secondsLeft: 0 });
+      soundEngine.speak(rosary.currentStep.spokenText, {
+        onEnd: () => {
+          if (cancelled) return;
+          const isFinalStep = rosary.stepIndex >= rosary.steps.length - 1;
+          startCountdown('post-delay', delaySec * 1000, () => {
+            if (cancelled) return;
+            justAutoAdvancedRef.current = !isFinalStep;
+            handleNextRef.current();
+          });
+        },
+      });
+    };
+
+    // Wait full contemplative delay when initiating Auto-Pray; brief 750ms beat after bell when auto-advancing
+    if (cameFromAutoAdvance) {
+      setAutoPrayStatus({ active: true, phase: 'speaking', secondsLeft: 0 });
+      autoTimersRef.current.timeoutId = window.setTimeout(beginSpeakingStep, 750);
+    } else {
+      startCountdown('pre-delay', delaySec * 1000, beginSpeakingStep);
+    }
+
+    return () => {
+      cancelled = true;
+      clearAutoTimers();
+      soundEngine.stopSpeech();
+    };
+  }, [
+    rosary.preferences.autoPrayEnabled,
+    rosary.preferences.autoPrayDelaySec,
+    rosary.currentStep,
+    rosary.stepIndex,
+    rosary.steps.length,
+    rosary.isCompletedModalOpen,
+    isMysteryModalOpen,
+    isEmausOpen,
+    isJourneyOpen,
+    isVoiceModalOpen,
+    isAppearanceOpen,
+    isIntentionsOpen,
+    isMobileMenuOpen,
+    isIosInstallTipOpen,
+  ]);
 
   const handlePrev = useCallback(() => {
     triggerHapticBead(rosary.preferences.hapticsEnabled);
@@ -311,7 +470,7 @@ export const App: React.FC = () => {
         }
       />
 
-      {/* Floating Glassmorphic Prayer Card (supports Swipe, Family TV Mode & Mobile Bottom Sheet) */}
+      {/* Floating Glassmorphic Prayer Card (supports Swipe, Family TV Mode, Auto-Pray & Mobile Bottom Sheet) */}
       <PrayerCard
         step={rosary.currentStep}
         steps={rosary.steps}
@@ -320,15 +479,25 @@ export const App: React.FC = () => {
         progressPercent={rosary.progressPercent}
         mysterySet={rosary.currentMysterySet}
         preferences={rosary.preferences}
+        autoPrayStatus={autoPrayStatus}
         intentions={rosary.intentions}
         onNext={handleNext}
         onPrev={handlePrev}
         onSelectStep={handleSelectStep}
         onReset={() => {
           soundEngine.stopSpeech();
+          rosary.updatePreferences({ autoPrayEnabled: false });
           rosary.resetRosary();
         }}
         onSpeakNow={() => soundEngine.speak(rosary.currentStep.spokenText)}
+        onToggleAutoPray={() => {
+          const nextAuto = !rosary.preferences.autoPrayEnabled;
+          if (!nextAuto) soundEngine.stopSpeech();
+          rosary.updatePreferences({ autoPrayEnabled: nextAuto });
+        }}
+        onChangeAutoPrayDelay={(autoPrayDelaySec) =>
+          rosary.updatePreferences({ autoPrayDelaySec })
+        }
         onToggleFontSize={() =>
           rosary.updatePreferences({
             fontSize: rosary.preferences.fontSize === 'normal' ? 'large' : 'normal',
@@ -469,6 +638,8 @@ export const App: React.FC = () => {
       <VoiceSettingsModal
         isOpen={isVoiceModalOpen}
         voiceEnabled={rosary.preferences.voiceEnabled}
+        autoPrayEnabled={rosary.preferences.autoPrayEnabled}
+        autoPrayDelaySec={rosary.preferences.autoPrayDelaySec}
         voiceProvider={rosary.preferences.voiceProvider}
         neuralVoiceId={rosary.preferences.neuralVoiceId}
         elevenLabsApiKey={rosary.preferences.elevenLabsApiKey}
@@ -479,6 +650,14 @@ export const App: React.FC = () => {
         voicePitch={rosary.preferences.voicePitch}
         onToggleVoiceEnabled={() =>
           rosary.updatePreferences({ voiceEnabled: !rosary.preferences.voiceEnabled })
+        }
+        onToggleAutoPray={() => {
+          const nextAuto = !rosary.preferences.autoPrayEnabled;
+          if (!nextAuto) soundEngine.stopSpeech();
+          rosary.updatePreferences({ autoPrayEnabled: nextAuto });
+        }}
+        onChangeAutoPrayDelay={(autoPrayDelaySec) =>
+          rosary.updatePreferences({ autoPrayDelaySec })
         }
         onChangeProvider={(voiceProvider) => rosary.updatePreferences({ voiceProvider })}
         onSelectNeuralVoice={(neuralVoiceId) => rosary.updatePreferences({ neuralVoiceId })}

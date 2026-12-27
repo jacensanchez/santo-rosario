@@ -26,6 +26,8 @@ import { ElevenLabsModelId, VoiceProvider } from '../types/rosary';
 interface VoiceSettingsModalProps {
   isOpen: boolean;
   voiceEnabled: boolean;
+  autoPrayEnabled: boolean;
+  autoPrayDelaySec: number;
   voiceProvider: VoiceProvider;
   neuralVoiceId: string;
   elevenLabsApiKey: string;
@@ -35,6 +37,8 @@ interface VoiceSettingsModalProps {
   voiceRate: number;
   voicePitch: number;
   onToggleVoiceEnabled: () => void;
+  onToggleAutoPray: () => void;
+  onChangeAutoPrayDelay: (seconds: number) => void;
   onChangeProvider: (provider: VoiceProvider) => void;
   onSelectNeuralVoice: (id: string) => void;
   onChangeElevenLabsKey: (key: string) => void;
@@ -58,6 +62,8 @@ const RATE_PRESETS = [
 export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   isOpen,
   voiceEnabled,
+  autoPrayEnabled,
+  autoPrayDelaySec,
   voiceProvider,
   neuralVoiceId,
   elevenLabsApiKey,
@@ -67,6 +73,8 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   voiceRate,
   voicePitch,
   onToggleVoiceEnabled,
+  onToggleAutoPray,
+  onChangeAutoPrayDelay,
   onChangeProvider,
   onSelectNeuralVoice,
   onChangeElevenLabsKey,
@@ -232,6 +240,60 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
               <span className="w-5 h-5 rounded-full bg-slate-950 shadow" />
             </span>
           </button>
+
+          {/* Hands-Free Automatic Rosary Mode */}
+          <div
+            className={`rounded-2xl border p-3.5 space-y-2.5 transition-all ${
+              autoPrayEnabled
+                ? 'bg-amber-500/15 border-amber-300/45'
+                : 'bg-white/[0.03] border-white/10'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={onToggleAutoPray}
+              className="w-full text-left flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Play className="w-4 h-4 text-amber-300 shrink-0 fill-amber-300/30" />
+                <div>
+                  <div className="text-sm font-semibold text-amber-50">
+                    Modo Automático (Manos Libres)
+                  </div>
+                  <div className="text-xs text-slate-300/75">
+                    Espera unos segundos, reza y pasa solo a la siguiente cuenta
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                  autoPrayEnabled ? 'bg-amber-400 justify-end' : 'bg-white/20 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-slate-950 shadow" />
+              </span>
+            </button>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+              <span className="text-[11px] text-slate-300">Pausa entre oraciones:</span>
+              <div className="flex items-center gap-1.5">
+                {[2, 3, 5, 8].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => onChangeAutoPrayDelay(sec)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-all ${
+                      autoPrayDelaySec === sec
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
           {/* 3-Provider Selector Tabs */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/30 border border-white/10">
