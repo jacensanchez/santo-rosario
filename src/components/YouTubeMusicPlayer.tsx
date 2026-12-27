@@ -15,6 +15,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { CustomMusicStation, MysterySet } from '../types/rosary';
@@ -166,6 +167,9 @@ interface YouTubeMusicPlayerProps {
   volume: number;
   activeStationId: string;
   customStations: CustomMusicStation[];
+  isMobileOpen: boolean;
+  onCloseMobile: () => void;
+  onPlayingStateChange?: (isPlaying: boolean) => void;
   onVolumeChange: (volume: number) => void;
   onSelectStation: (stationId: string) => void;
   onAddCustomStation: (station: Omit<CustomMusicStation, 'id'>) => void;
@@ -178,6 +182,9 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   volume,
   activeStationId,
   customStations,
+  isMobileOpen,
+  onCloseMobile,
+  onPlayingStateChange,
   onVolumeChange,
   onSelectStation,
   onAddCustomStation,
@@ -331,6 +338,11 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       setIsSpeechDucking(speaking);
     });
   }, []);
+
+  // Notify parent so mobile topbar music icon can show live animated equalizer
+  useEffect(() => {
+    onPlayingStateChange?.(isPlaying || isPrebuffering);
+  }, [isPlaying, isPrebuffering, onPlayingStateChange]);
 
   // Smoothly ramp YouTube player volume whenever user volume, mute, or voice ducking changes
   useEffect(() => {
@@ -717,39 +729,67 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
 
   const bufferPercent = Math.round(bufferFraction * 100);
 
+  const showExpandedPanel = isExpanded || isMobileOpen;
+
   return (
-    <div
-      className="fixed z-20 left-3 top-[68px] md:top-auto md:bottom-20 md:left-5 max-w-[calc(100vw-24px)]"
-      aria-label="Reproductor de música de fondo"
-    >
-      {/* Keep YouTube IFrame persistently mounted off-screen with compact 240x135 dimensions for fast low-bitrate audio buffering */}
+    <>
+      {/* Keep YouTube IFrame persistently mounted off-screen so audio never stops when opening/closing mobile sheet */}
       <div
         ref={playerMountRef}
         className="fixed -left-[9999px] -top-[9999px] w-[240px] h-[135px] pointer-events-none overflow-hidden"
         aria-hidden="true"
       />
 
-      <div className="glass-sacred rounded-2xl border border-white/12 shadow-2xl overflow-hidden transition-all duration-300 w-[238px] lg:w-[278px]">
-        {/* Expandable Volume, Stations & Buffer Telemetry Panel */}
-        {isExpanded && (
-          <div className="px-3.5 pt-3.5 pb-3 border-b border-white/10 space-y-3 animate-fade-up bg-black/20">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] uppercase tracking-widest text-amber-300/85 font-semibold truncate">
-                  {trackBadge}
+      {/* Mobile backdrop when player panel is opened from topbar */}
+      {isMobileOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px] md:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+
+      <div
+        className={`${
+          isMobileOpen
+            ? 'fixed z-40 left-3 right-3 top-[66px] flex justify-center md:block'
+            : 'hidden md:block'
+        } md:fixed md:z-20 md:top-auto md:right-auto md:bottom-20 md:left-5 max-w-[calc(100vw-24px)]`}
+        aria-label="Reproductor de música de fondo"
+      >
+        <div className="glass-sacred rounded-2xl border border-white/12 shadow-2xl overflow-hidden transition-all duration-300 w-full max-w-[340px] md:w-[238px] lg:w-[278px]">
+          {/* Expandable Volume, Stations & Buffer Telemetry Panel */}
+          {showExpandedPanel && (
+            <div className="px-3.5 pt-3.5 pb-3 border-b border-white/10 space-y-3 animate-fade-up bg-black/20">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase tracking-widest text-amber-300/85 font-semibold truncate">
+                    {trackBadge}
+                  </div>
+                  <div className="text-xs text-slate-300/80 truncate">{trackAuthor}</div>
                 </div>
-                <div className="text-xs text-slate-300/80 truncate">{trackAuthor}</div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <a
+                    href={currentExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-200 transition-colors"
+                    title="Abrir en YouTube"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  {isMobileOpen && (
+                    <button
+                      type="button"
+                      onClick={onCloseMobile}
+                      className="md:hidden p-1.5 rounded-lg bg-white/10 text-slate-200 cursor-pointer"
+                      aria-label="Cerrar panel de música"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <a
-                href={currentExternalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-200 transition-colors shrink-0"
-                title="Abrir en YouTube"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
 
             {/* Custom YouTube Station Picker & Add URL */}
             <div className="space-y-1.5 pt-1 border-t border-white/10">
@@ -1025,5 +1065,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
         </div>
       </div>
     </div>
+    </>
   );
 };

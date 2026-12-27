@@ -9,7 +9,9 @@ import {
   Eye,
   Flame,
   Heart,
+  Menu,
   Music,
+  Music2,
   Palette,
   Sparkles,
   Tv,
@@ -28,12 +30,15 @@ interface TopNavBarProps {
   preferences: RosaryPreferences;
   canInstallApp: boolean;
   isOnline: boolean;
+  isMusicPlaying: boolean;
   onOpenMysterySelector: () => void;
   onOpenEmaus: () => void;
   onOpenJourney: () => void;
   onOpenVoiceSettings: () => void;
   onOpenAppearance: () => void;
   onOpenIntentions: () => void;
+  onOpenMobileMenu: () => void;
+  onOpenMobileMusic: () => void;
   onInstallApp: () => void;
   onToggleFamilyMode: () => void;
   onToggleCameraMode: () => void;
@@ -51,12 +56,15 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   preferences,
   canInstallApp,
   isOnline,
+  isMusicPlaying,
   onOpenMysterySelector,
   onOpenEmaus,
   onOpenJourney,
   onOpenVoiceSettings,
   onOpenAppearance,
   onOpenIntentions,
+  onOpenMobileMenu,
+  onOpenMobileMusic,
   onInstallApp,
   onToggleFamilyMode,
   onToggleCameraMode,
@@ -67,8 +75,101 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   const emausShortLabel = preferences.emaus.communityLabel.trim() || 'Caminante de Emaús';
 
   return (
-    <header className="fixed top-0 inset-x-0 z-20 pointer-events-none px-3 py-3 md:px-5 lg:px-7 md:py-4">
-      <div className="w-full flex items-start justify-between gap-2">
+    <header className="fixed top-0 inset-x-0 z-20 pointer-events-none px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2 md:px-5 lg:px-7 md:py-4">
+      {/* === MOBILE HEADER (< 768px): Ultra-clean 1-row bar (Mystery Pill + Music + Voice + Menu) === */}
+      <div className="flex md:hidden items-center justify-between gap-2 w-full">
+        <button
+          type="button"
+          onClick={onOpenMysterySelector}
+          className="pointer-events-auto glass-pill active:scale-[0.98] transition-all pl-2 pr-3 py-1.5 rounded-2xl flex items-center gap-2 min-w-0 max-w-[60%] cursor-pointer shadow-lg"
+          title="Cambiar Misterios del Santo Rosario"
+        >
+          <span
+            className="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-bold shadow-inner shrink-0"
+            style={{
+              background: `linear-gradient(135deg, ${mysterySet.palette.primaryHex}, ${mysterySet.palette.accentHex})`,
+              color: '#090d1f',
+            }}
+          >
+            {mysterySet.symbol}
+          </span>
+          <div className="min-w-0 text-left leading-tight">
+            <div className="font-display text-[10px] tracking-widest text-amber-200/85 uppercase truncate">
+              Santo Rosario
+            </div>
+            <div className="text-xs font-semibold text-white truncate flex items-center gap-1">
+              <span className="truncate">{mysterySet.shortName}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+            </div>
+          </div>
+        </button>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          {/* Mobile Music Drawer Toggle */}
+          <button
+            type="button"
+            onClick={onOpenMobileMusic}
+            className={`glass-pill h-10 px-2.5 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+              isMusicPlaying
+                ? 'ring-1 ring-amber-400/50 bg-amber-500/15 text-amber-200'
+                : 'text-slate-200 active:bg-white/15'
+            }`}
+            aria-label="Abrir reproductor de música"
+            title="Música de fondo"
+          >
+            {isMusicPlaying ? (
+              <span className="inline-flex items-end gap-[2px] h-3.5" aria-hidden="true">
+                <span
+                  className="w-[2.5px] h-full rounded-full eq-bar-1 origin-bottom"
+                  style={{ backgroundColor: mysterySet.palette.primaryHex }}
+                />
+                <span
+                  className="w-[2.5px] h-full rounded-full eq-bar-2 origin-bottom"
+                  style={{ backgroundColor: mysterySet.palette.glowHex }}
+                />
+                <span
+                  className="w-[2.5px] h-full rounded-full eq-bar-3 origin-bottom"
+                  style={{ backgroundColor: mysterySet.palette.accentHex }}
+                />
+              </span>
+            ) : (
+              <Music2 className="w-4 h-4" />
+            )}
+          </button>
+
+          {/* Mobile Voice Settings Button */}
+          <button
+            type="button"
+            onClick={onOpenVoiceSettings}
+            className={`glass-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer transition-all ${
+              preferences.voiceEnabled
+                ? 'ring-1 ring-amber-400/50 bg-amber-400/15 text-amber-200'
+                : 'text-slate-200 active:bg-white/15'
+            }`}
+            aria-label="Configurar voz natural"
+            title="Voz guiada"
+          >
+            <AudioLines className="w-4 h-4" />
+          </button>
+
+          {/* Mobile Menu Sheet Trigger */}
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            className="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-amber-100 active:bg-white/15 cursor-pointer relative"
+            aria-label="Abrir menú de opciones"
+            title="Menú"
+          >
+            <Menu className="w-4 h-4" />
+            {(intentionsCount > 0 || !isOnline) && (
+              <span className="w-2 h-2 rounded-full bg-rose-400 absolute top-2 right-2" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* === DESKTOP HEADER (>= 768px): Completely untouched === */}
+      <div className="hidden md:flex w-full items-start justify-between gap-2">
         {/* Top-Left: Compact Brand + Mystery Selector (keeps upper-center Rosary clear) */}
         <div className="pointer-events-auto flex items-center gap-2 min-w-0">
           <div className="glass-pill px-3 py-1.5 rounded-2xl flex items-center gap-2 shadow-lg shrink-0">

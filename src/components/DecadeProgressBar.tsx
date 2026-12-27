@@ -36,7 +36,7 @@ export const DecadeProgressBar: React.FC<DecadeProgressBarProps> = ({
   };
 
   return (
-    <footer className="fixed bottom-0 inset-x-0 z-20 pointer-events-none px-3 pb-3 sm:px-6 sm:pb-4">
+    <footer className="hidden md:block fixed bottom-0 inset-x-0 z-20 pointer-events-none px-3 pb-3 sm:px-6 sm:pb-4">
       <div className="max-w-5xl mx-auto flex flex-col items-center gap-2">
         {/* Interactive Segment Navigation */}
         <div className="pointer-events-auto glass-pill rounded-2xl px-2.5 py-1.5 flex items-center gap-1 sm:gap-1.5 shadow-xl max-w-full overflow-x-auto custom-scroll">

@@ -6,6 +6,7 @@ import { DecadeProgressBar } from './components/DecadeProgressBar';
 import { EmausModal } from './components/EmausModal';
 import { IntentionsDrawer } from './components/IntentionsDrawer';
 import { JourneyModal } from './components/JourneyModal';
+import { MobileMenuSheet } from './components/MobileMenuSheet';
 import { MysterySelectorModal } from './components/MysterySelectorModal';
 import { PrayerCard } from './components/PrayerCard';
 import { RosaryCanvas, RosaryCanvasHandle } from './components/RosaryCanvas';
@@ -35,6 +36,9 @@ export const App: React.FC = () => {
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [isIntentionsOpen, setIsIntentionsOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobileMusicOpen, setIsMobileMusicOpen] = useState(false);
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [isIosInstallTipOpen, setIsIosInstallTipOpen] = useState(false);
   const [burstNonce, setBurstNonce] = useState(0);
 
@@ -266,12 +270,15 @@ export const App: React.FC = () => {
         preferences={rosary.preferences}
         canInstallApp={pwa.canInstallNative || pwa.isIosInstallable}
         isOnline={pwa.isOnline}
+        isMusicPlaying={isMusicPlaying}
         onOpenMysterySelector={() => setIsMysteryModalOpen(true)}
         onOpenEmaus={() => setIsEmausOpen(true)}
         onOpenJourney={() => setIsJourneyOpen(true)}
         onOpenVoiceSettings={() => setIsVoiceModalOpen(true)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenIntentions={() => setIsIntentionsOpen(true)}
+        onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
+        onOpenMobileMusic={() => setIsMobileMusicOpen((v) => !v)}
         onInstallApp={handleInstallApp}
         onToggleFamilyMode={() =>
           rosary.updatePreferences({ familyMode: !rosary.preferences.familyMode })
@@ -290,16 +297,19 @@ export const App: React.FC = () => {
         }
       />
 
-      {/* Floating Glassmorphic Prayer Card (supports Swipe & Family TV Mode) */}
+      {/* Floating Glassmorphic Prayer Card (supports Swipe, Family TV Mode & Mobile Bottom Sheet) */}
       <PrayerCard
         step={rosary.currentStep}
+        steps={rosary.steps}
         stepIndex={rosary.stepIndex}
         totalSteps={rosary.steps.length}
+        progressPercent={rosary.progressPercent}
         mysterySet={rosary.currentMysterySet}
         preferences={rosary.preferences}
         intentions={rosary.intentions}
         onNext={handleNext}
         onPrev={handlePrev}
+        onSelectStep={handleSelectStep}
         onReset={() => {
           soundEngine.stopSpeech();
           rosary.resetRosary();
@@ -315,12 +325,15 @@ export const App: React.FC = () => {
         }
       />
 
-      {/* Compact Background YouTube Album Player (auto-ducks under voice, smart buffer, custom URLs) */}
+      {/* Compact Background YouTube Album Player (desktop bottom-left; mobile header drawer) */}
       <YouTubeMusicPlayer
         mysterySet={rosary.currentMysterySet}
         volume={rosary.preferences.musicVolume}
         activeStationId={rosary.preferences.activeStationId}
         customStations={rosary.preferences.customStations}
+        isMobileOpen={isMobileMusicOpen}
+        onCloseMobile={() => setIsMobileMusicOpen(false)}
+        onPlayingStateChange={setIsMusicPlaying}
         onVolumeChange={(musicVolume) => rosary.updatePreferences({ musicVolume })}
         onSelectStation={(activeStationId) => rosary.updatePreferences({ activeStationId })}
         onAddCustomStation={rosary.addCustomStation}
@@ -482,6 +495,36 @@ export const App: React.FC = () => {
           rosary.resetRosary();
           rosary.updatePreferences({ cameraMode: 'focus' });
         }}
+      />
+
+      <MobileMenuSheet
+        isOpen={isMobileMenuOpen}
+        mysterySet={rosary.currentMysterySet}
+        preferences={rosary.preferences}
+        currentStreak={rosary.streaks.currentStreak}
+        intentionsCount={activeIntentionsCount}
+        canInstallApp={pwa.canInstallNative || pwa.isIosInstallable}
+        onClose={() => setIsMobileMenuOpen(false)}
+        onOpenAppearance={() => setIsAppearanceOpen(true)}
+        onOpenEmaus={() => setIsEmausOpen(true)}
+        onOpenJourney={() => setIsJourneyOpen(true)}
+        onOpenIntentions={() => setIsIntentionsOpen(true)}
+        onToggleCameraMode={() =>
+          rosary.updatePreferences({
+            cameraMode: rosary.preferences.cameraMode === 'focus' ? 'overview' : 'focus',
+          })
+        }
+        onRecenterCamera={() => canvasRef.current?.recenterCamera()}
+        onToggleSound={() =>
+          rosary.updatePreferences({ soundEnabled: !rosary.preferences.soundEnabled })
+        }
+        onToggleAmbient={() =>
+          rosary.updatePreferences({ ambientEnabled: !rosary.preferences.ambientEnabled })
+        }
+        onToggleFamilyMode={() =>
+          rosary.updatePreferences({ familyMode: !rosary.preferences.familyMode })
+        }
+        onInstallApp={handleInstallApp}
       />
 
       {/* Friendly iOS Safari PWA Install Guide */}

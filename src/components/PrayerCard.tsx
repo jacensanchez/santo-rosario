@@ -17,28 +17,44 @@ import { IntentionItem, MysterySet, PrayerStep, RosaryPreferences } from '../typ
 
 interface PrayerCardProps {
   step: PrayerStep;
+  steps: PrayerStep[];
   stepIndex: number;
   totalSteps: number;
+  progressPercent: number;
   mysterySet: MysterySet;
   preferences: RosaryPreferences;
   intentions: IntentionItem[];
   onNext: () => void;
   onPrev: () => void;
+  onSelectStep: (index: number) => void;
   onReset: () => void;
   onSpeakNow: () => void;
   onToggleFontSize: () => void;
   onToggleFamilyMode: () => void;
 }
 
+const MOBILE_SEGMENTS = [
+  { decadeIndex: 0, short: '✝' },
+  { decadeIndex: 1, short: 'I' },
+  { decadeIndex: 2, short: 'II' },
+  { decadeIndex: 3, short: 'III' },
+  { decadeIndex: 4, short: 'IV' },
+  { decadeIndex: 5, short: 'V' },
+  { decadeIndex: 6, short: '✦' },
+];
+
 export const PrayerCard: React.FC<PrayerCardProps> = ({
   step,
+  steps,
   stepIndex,
   totalSteps,
+  progressPercent,
   mysterySet,
   preferences,
   intentions,
   onNext,
   onPrev,
+  onSelectStep,
   onReset,
   onSpeakNow,
   onToggleFontSize,
@@ -255,16 +271,25 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
     );
   }
 
-  // --- STANDARD SIDE / MOBILE CARD ---
+  // --- STANDARD SIDE (DESKTOP) / UNIFIED BOTTOM SHEET (MOBILE) CARD ---
+  const currentDecade = step.decadeIndex ?? 0;
+
+  const jumpToDecade = (decadeIndex: number) => {
+    const targetIdx = steps.findIndex((s) => s.decadeIndex === decadeIndex);
+    if (targetIdx >= 0) {
+      onSelectStep(targetIdx);
+    }
+  };
+
   return (
     <aside
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`fixed z-20 transition-all duration-300 left-3 right-3 bottom-16 md:left-auto md:right-5 lg:right-7 md:bottom-auto md:top-1/2 md:-translate-y-1/2 ${
+      className={`fixed z-20 transition-all duration-300 left-0 right-0 bottom-0 md:left-auto md:right-5 lg:right-7 md:bottom-auto md:top-1/2 md:-translate-y-1/2 ${
         collapsed ? 'md:w-72' : 'md:w-[375px] lg:w-[435px] xl:w-[465px]'
       }`}
     >
-      <div className="glass-sacred rounded-3xl overflow-hidden flex flex-col max-h-[50vh] md:max-h-[70vh]">
+      <div className="glass-sacred rounded-t-3xl md:rounded-3xl border-b-0 md:border-b overflow-hidden flex flex-col max-h-[45vh] md:max-h-[70vh] pb-[env(safe-area-inset-bottom)] md:pb-0">
         {/* Subtle luminous top accent line */}
         <div
           className="h-1 w-full shrink-0"
@@ -273,10 +298,52 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
           }}
         />
 
+        {/* Mobile-Only Sheet Handle & Integrated Compact Decade Strip */}
+        <div className="md:hidden px-4 pt-2 pb-1 flex flex-col items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="w-12 h-1.5 rounded-full bg-white/25 active:bg-amber-300/60 transition-colors cursor-pointer"
+            aria-label={collapsed ? 'Expandir oración' : 'Minimizar para ver el Rosario 3D'}
+          />
+          <div className="w-full flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {MOBILE_SEGMENTS.map((seg) => {
+                const isActive = currentDecade === seg.decadeIndex;
+                const isPast = currentDecade > seg.decadeIndex;
+                return (
+                  <button
+                    key={seg.decadeIndex}
+                    type="button"
+                    onClick={() => jumpToDecade(seg.decadeIndex)}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-white/15 text-amber-100'
+                        : isPast
+                          ? 'text-amber-200/80'
+                          : 'text-slate-400/80'
+                    }`}
+                    style={
+                      isActive
+                        ? { boxShadow: `inset 0 0 0 1px ${mysterySet.palette.primaryHex}77` }
+                        : undefined
+                    }
+                  >
+                    {seg.short}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[10px] font-semibold text-amber-200/90 tabular-nums shrink-0">
+              {progressPercent}%
+            </span>
+          </div>
+        </div>
+
         {/* Header Strip */}
-        <div className="px-5 pt-4 pb-3 flex items-start justify-between gap-3 shrink-0">
+        <div className="px-4 md:px-5 pt-1.5 md:pt-4 pb-2 md:pb-3 flex items-start justify-between gap-2.5 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap mb-1">
+            <div className="hidden md:flex items-center gap-2 flex-wrap mb-1">
               <span
                 className={`text-[10px] uppercase tracking-widest font-semibold px-2 py-0.5 rounded-full border ${mysterySet.palette.badgeClasses}`}
               >
@@ -291,10 +358,12 @@ export const PrayerCard: React.FC<PrayerCardProps> = ({
               </span>
             </div>
 
-            <h2 className="font-display text-lg sm:text-xl font-semibold text-amber-50 leading-snug">
+            <h2 className="font-display text-base md:text-xl font-semibold text-amber-50 leading-snug truncate md:whitespace-normal">
               {step.title}
             </h2>
-            <p className="text-xs text-slate-300/80 mt-0.5 truncate">{step.subtitle}</p>
+            <p className="text-[11px] md:text-xs text-slate-300/80 mt-0.5 truncate">
+              {step.subtitle}
+            </p>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">

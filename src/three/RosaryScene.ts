@@ -191,7 +191,7 @@ export class RosaryScene {
     this.controls.dampingFactor = 0.06;
     this.controls.enablePan = false;
     this.controls.minDistance = 3.8;
-    this.controls.maxDistance = 32;
+    this.controls.maxDistance = 48;
     this.controls.rotateSpeed = 0.72;
     this.controls.addEventListener('start', () => {
       this.userIsDragging = true;
@@ -842,13 +842,15 @@ export class RosaryScene {
 
   private computeCameraTargets(immediate: boolean): void {
     const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
     const isSideLayout = width >= 768;
     const isWideDesktop = width >= 1200;
+    const isPortraitPhone = !isSideLayout && width / Math.max(height, 1) < 0.75;
 
     if (this.cameraMode === 'overview') {
       const xOffset = isWideDesktop ? 3.2 : isSideLayout ? 3.6 : 0;
-      const yOffset = isSideLayout ? 0.35 : -2.2;
-      const dist = isWideDesktop ? 23.5 : isSideLayout ? 25.5 : 29.0;
+      const yOffset = isSideLayout ? 0.35 : isPortraitPhone ? -5.6 : -3.55;
+      const dist = isWideDesktop ? 23.5 : isSideLayout ? 25.5 : isPortraitPhone ? 41.5 : 33.5;
       this.desiredTarget.set(xOffset, yOffset, 0);
       this.desiredCamPos.set(xOffset * 0.72, yOffset + 0.4, dist);
     } else {
@@ -856,12 +858,12 @@ export class RosaryScene {
       if (activeVisual) {
         const p = activeVisual.node.position;
         const xShift = isWideDesktop ? 1.7 : isSideLayout ? 1.95 : 0;
-        const yShift = isSideLayout ? 0.0 : -1.45;
+        const yShift = isSideLayout ? 0.0 : -1.7;
         this.desiredTarget.set(p.x + xShift, p.y + yShift, p.z);
 
         const camX = p.x * 0.72 + xShift + (p.x >= 0 ? 1.15 : -1.15);
         const camY = p.y + yShift + 0.55;
-        const camZ = p.z + (isWideDesktop ? 7.2 : isSideLayout ? 8.0 : 8.8);
+        const camZ = p.z + (isWideDesktop ? 7.2 : isSideLayout ? 8.0 : 8.9);
         this.desiredCamPos.set(camX, camY, camZ);
       }
     }
