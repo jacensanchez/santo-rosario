@@ -121,6 +121,9 @@ export interface RosaryPreferences {
   soundEnabled: boolean;
   ambientEnabled: boolean;
   voiceEnabled: boolean;
+  voiceURI: string; // '' = auto-pick best natural/neural Spanish voice
+  voiceRate: number; // 0.75..1.15, default 0.90 (serene natural cadence)
+  voicePitch: number; // 0.85..1.15, default 0.98
   hapticsEnabled: boolean;
   familyMode: boolean;
   candleEnabled: boolean;

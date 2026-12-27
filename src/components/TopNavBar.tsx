@@ -31,6 +31,7 @@ interface TopNavBarProps {
   onOpenMysterySelector: () => void;
   onOpenEmaus: () => void;
   onOpenJourney: () => void;
+  onOpenVoiceSettings: () => void;
   onOpenAppearance: () => void;
   onOpenIntentions: () => void;
   onInstallApp: () => void;
@@ -39,7 +40,6 @@ interface TopNavBarProps {
   onRecenterCamera: () => void;
   onToggleSound: () => void;
   onToggleAmbient: () => void;
-  onToggleVoice: () => void;
 }
 
 export const TopNavBar: React.FC<TopNavBarProps> = ({
@@ -54,6 +54,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onOpenMysterySelector,
   onOpenEmaus,
   onOpenJourney,
+  onOpenVoiceSettings,
   onOpenAppearance,
   onOpenIntentions,
   onInstallApp,
@@ -62,7 +63,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onRecenterCamera,
   onToggleSound,
   onToggleAmbient,
-  onToggleVoice,
 }) => {
   const emausShortLabel = preferences.emaus.communityLabel.trim() || 'Caminante de Emaús';
 
@@ -285,21 +285,17 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             <Music className="w-4 h-4" />
           </button>
 
-          {/* Guided Spanish Voice Toggle */}
+          {/* Guided Natural Voice Settings & Toggle */}
           <button
             type="button"
-            onClick={onToggleVoice}
+            onClick={onOpenVoiceSettings}
             className={`glass-pill transition-all p-2 rounded-xl cursor-pointer ${
               preferences.voiceEnabled
                 ? 'text-amber-200 ring-1 ring-amber-400/40 bg-amber-400/15'
                 : 'text-slate-200 hover:bg-white/10'
             }`}
-            title={
-              preferences.voiceEnabled
-                ? 'Desactivar narración guiada por voz'
-                : 'Activar narración guiada por voz (Español)'
-            }
-            aria-label="Alternar narración por voz"
+            title="Configurar voz natural y lectura guiada"
+            aria-label="Configurar voz natural"
           >
             <AudioLines className="w-4 h-4" />
           </button>

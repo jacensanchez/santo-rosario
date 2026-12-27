@@ -22,12 +22,17 @@ import { CustomMusicStation, MysterySet } from '../types/rosary';
 const DEFAULT_STATION_ID = 'default-emaus';
 const YOUTUBE_PLAYLIST_ID = 'OLAK5uy_nZo5_x66a6fYR61e47iOcgYnFIkcctwbQ';
 const PRIORITY_TRACK_IDS = [
-  'UxIE8afBai4', // 1ª canción inicial
-  'A4h2g-7T_sM', // 2ª canción
-  '85rPkby2UGM', // 3ª canción
+  'UxIE8afBai4', // 1ª canción inicial garantizada
+  'A4h2g-7T_sM', // 2ª canción garantizada
+  '85rPkby2UGM', // 3ª canción garantizada
 ];
 const YOUTUBE_INITIAL_VIDEO_ID = PRIORITY_TRACK_IDS[0];
 const YOUTUBE_ALBUM_URL = `https://www.youtube.com/watch?v=${YOUTUBE_INITIAL_VIDEO_ID}&list=${YOUTUBE_PLAYLIST_ID}`;
+
+// Buffer & anti-stall tuning constants
+const STALL_SOFT_RECOVERY_MS = 5500;
+const STALL_SKIP_MS = 12000;
+const PREBUFFER_TARGET_SECONDS = 3.2;
 
 function parseYouTubeUrl(rawUrl: string): { videoId?: string; playlistId?: string } | null {
   try {
@@ -59,12 +64,6 @@ function parseYouTubeUrl(rawUrl: string): { videoId?: string; playlistId?: strin
   }
 }
 
-// Buffer & anti-stall tuning constants
-const STALL_SOFT_RECOVERY_MS = 5500;
-const STALL_SKIP_MS = 12000;
-const PREBUFFER_TARGET_SECONDS = 3.5;
-
-// Minimal YouTube IFrame API typings
 interface YTPlayer {
   playVideo: () => void;
   pauseVideo: () => void;
@@ -194,31 +193,34 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   const isPrebufferingRef = useRef<boolean>(false);
   const bufferingStartedAtRef = useRef<number | null>(null);
   const softRecoveredRef = useRef<boolean>(false);
-  const hasAppliedCustomOrderRef = useRef<boolean>(false);
+
+  // Deterministic two-phase queue for the default album:
+  // 'priority' guarantees tracks 1..3 (UxIE8afBai4 -> A4h2g-7T_sM -> 85rPkby2UGM),
+  // then 'album' seamlessly continues with OLAK5uy_... in normal order skipping duplicates.
+  const queuePhaseRef = useRef<'priority' | 'album' | 'custom'>('priority');
+  const priorityIndexRef = useRef<number>(0);
+  const prevStationIdRef = useRef<string>(activeStationId);
+  const activeStationIdRef = useRef<string>(activeStationId);
+  activeStationIdRef.current = activeStationId;
 
   const [isReady, setIsReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [isPrebuffering, setIsPrebuffering] = useState(false);
-  const [bufferFraction, setBufferFraction] = useState(0); // 0..1
-  const [playFraction, setPlayFraction] = useState(0); // 0..1
+  const [bufferFraction, setBufferFraction] = useState(0);
+  const [playFraction, setPlayFraction] = useState(0);
   const [bufferedAheadSec, setBufferedAheadSec] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isSpeechDucking, setIsSpeechDucking] = useState(false);
   const [trackTitle, setTrackTitle] = useState('Álbum de Oración');
   const [trackAuthor, setTrackAuthor] = useState('Música de fondo · YouTube');
-  const [trackPosition, setTrackPosition] = useState<{ current: number; total: number } | null>(
-    null
-  );
+  const [trackBadge, setTrackBadge] = useState<string>('Pista 1 · Inicial');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [urlDraft, setUrlDraft] = useState('');
   const [labelDraft, setLabelDraft] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [showAddUrl, setShowAddUrl] = useState(false);
-
-  const defaultQueueRef = useRef<string[] | null>(null);
-  const prevStationIdRef = useRef<string>(activeStationId);
 
   const onPlaybackStartRef = useRef(onPlaybackStart);
   onPlaybackStartRef.current = onPlaybackStart;
@@ -278,15 +280,50 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       if (data?.author) {
         setTrackAuthor(data.author.replace(/\s*-\s*Topic$/i, ''));
       }
-      const list = player.getPlaylist();
-      const idx = player.getPlaylistIndex();
-      if (Array.isArray(list) && list.length > 0 && idx >= 0) {
-        setTrackPosition({ current: idx + 1, total: list.length });
+
+      if (queuePhaseRef.current === 'priority') {
+        const num = priorityIndexRef.current + 1;
+        setTrackBadge(`Pista ${num} · Selección inicial`);
+      } else {
+        const list = player.getPlaylist();
+        const idx = player.getPlaylistIndex();
+        if (Array.isArray(list) && list.length > 0 && idx >= 0) {
+          setTrackBadge(`Álbum · Pista ${idx + 1}/${list.length}`);
+        } else {
+          setTrackBadge('Música de fondo');
+        }
       }
     } catch {
       // ignore while initializing
     }
   }, []);
+
+  const advanceDefaultQueue = useCallback((player: YTPlayer) => {
+    bufferingStartedAtRef.current = Date.now();
+    softRecoveredRef.current = false;
+    setBufferFraction(0);
+    setPlayFraction(0);
+    player.unMute();
+    isPrebufferingRef.current = false;
+    setIsPrebuffering(false);
+
+    if (queuePhaseRef.current === 'priority') {
+      if (priorityIndexRef.current + 1 < PRIORITY_TRACK_IDS.length) {
+        priorityIndexRef.current += 1;
+        player.loadVideoById(PRIORITY_TRACK_IDS[priorityIndexRef.current]);
+        syncTrackMetadata(player);
+        return;
+      }
+      // Finished the 3 priority opening songs -> continue seamlessly with the album in normal order
+      queuePhaseRef.current = 'album';
+      player.loadPlaylist({ listType: 'playlist', list: YOUTUBE_PLAYLIST_ID, index: 0 });
+      player.setLoop(true);
+      syncTrackMetadata(player);
+      return;
+    }
+
+    player.nextVideo();
+  }, [syncTrackMetadata]);
 
   // Subscribe to Web Speech narration state for automatic smooth audio ducking
   useEffect(() => {
@@ -327,7 +364,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
             ? Date.now() - bufferingStartedAtRef.current
             : 0;
           const hasCushion =
-            aheadSec >= PREBUFFER_TARGET_SECONDS || loadedFrac >= 0.06 || waitedMs >= 2600;
+            aheadSec >= PREBUFFER_TARGET_SECONDS || loadedFrac >= 0.06 || waitedMs >= 2400;
 
           if (hasCushion) {
             isPrebufferingRef.current = false;
@@ -336,20 +373,16 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
             currentAppliedVolRef.current = 0;
             player.setVolume(0);
             player.playVideo();
-            rampVolumeTo(getDesiredVolume(), 600);
+            rampVolumeTo(getDesiredVolume(), 550);
           }
         }
 
-        // Anti-stall watchdog: recover cleanly if YouTube stalls mid-buffer
+        // Anti-stall watchdog
         if (userWantsPlayRef.current && bufferingStartedAtRef.current !== null) {
           const stalledFor = Date.now() - bufferingStartedAtRef.current;
           if (stalledFor > STALL_SKIP_MS) {
-            // Hard recovery: skip stalled track so music never freezes permanently
-            bufferingStartedAtRef.current = Date.now();
-            softRecoveredRef.current = false;
-            player.nextVideo();
+            advanceDefaultQueue(player);
           } else if (stalledFor > STALL_SOFT_RECOVERY_MS && !softRecoveredRef.current) {
-            // Soft recovery: nudge stream at current position
             softRecoveredRef.current = true;
             player.seekTo(Math.max(0, current), true);
             player.playVideo();
@@ -361,9 +394,9 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     }, 350);
 
     return () => window.clearInterval(timer);
-  }, [isReady, getDesiredVolume, rampVolumeTo]);
+  }, [isReady, getDesiredVolume, rampVolumeTo, advanceDefaultQueue]);
 
-  // Initialize YouTube IFrame Player once (compact 240x135 triggers fast low-bitrate video + crisp audio)
+  // Initialize YouTube IFrame Player directly on PRIORITY_TRACK_IDS[0] (UxIE8afBai4) — guaranteed Track 1!
   useEffect(() => {
     let cancelled = false;
     let instance: YTPlayer | null = null;
@@ -376,21 +409,39 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
         const slot = document.createElement('div');
         playerMountRef.current.appendChild(slot);
 
+        // Determine initial source (respecting saved custom station if active)
+        const savedCustom =
+          activeStationIdRef.current !== DEFAULT_STATION_ID
+            ? customStations.find((s) => s.id === activeStationIdRef.current)
+            : undefined;
+
+        const initialVideoId = savedCustom?.videoId ?? YOUTUBE_INITIAL_VIDEO_ID;
+        const initPlayerVars: Record<string, string | number> = {
+          autoplay: 0,
+          controls: 1,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          enablejsapi: 1,
+          origin: window.location.origin,
+        };
+
+        if (savedCustom) {
+          queuePhaseRef.current = 'custom';
+          if (savedCustom.playlistId) {
+            initPlayerVars.listType = 'playlist';
+            initPlayerVars.list = savedCustom.playlistId;
+          }
+        } else {
+          queuePhaseRef.current = 'priority';
+          priorityIndexRef.current = 0;
+        }
+
         instance = new YT.Player(slot, {
           height: 135,
           width: 240,
-          videoId: YOUTUBE_INITIAL_VIDEO_ID,
-          playerVars: {
-            listType: 'playlist',
-            list: YOUTUBE_PLAYLIST_ID,
-            autoplay: 0,
-            controls: 1,
-            modestbranding: 1,
-            playsinline: 1,
-            rel: 0,
-            enablejsapi: 1,
-            origin: window.location.origin,
-          },
+          videoId: initialVideoId,
+          playerVars: initPlayerVars,
           events: {
             onReady: (e) => {
               if (cancelled) return;
@@ -398,31 +449,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
               e.target.setPlaybackQuality?.('small');
               e.target.setVolume(volumeRef.current);
               currentAppliedVolRef.current = volumeRef.current;
-
-              // Build custom queue: 3 requested opening tracks first, then remaining album tracks in normal order
-              const applyCustomQueue = (attempt = 0) => {
-                if (cancelled || hasAppliedCustomOrderRef.current) return;
-                const fullList = e.target.getPlaylist();
-                if (Array.isArray(fullList) && fullList.length > 0) {
-                  const remaining = fullList.filter((id) => !PRIORITY_TRACK_IDS.includes(id));
-                  const customQueue = [...PRIORITY_TRACK_IDS, ...remaining];
-                  defaultQueueRef.current = customQueue;
-                  hasAppliedCustomOrderRef.current = true;
-                  e.target.cuePlaylist(customQueue, 0);
-                  e.target.setLoop(true);
-                  syncTrackMetadata(e.target);
-                } else if (attempt < 4) {
-                  window.setTimeout(() => applyCustomQueue(attempt + 1), 350);
-                } else {
-                  defaultQueueRef.current = PRIORITY_TRACK_IDS;
-                  hasAppliedCustomOrderRef.current = true;
-                  e.target.cuePlaylist(PRIORITY_TRACK_IDS, 0);
-                  e.target.setLoop(true);
-                  syncTrackMetadata(e.target);
-                }
-              };
-
-              applyCustomQueue(0);
               setIsReady(true);
               setErrorMsg(null);
               syncTrackMetadata(e.target);
@@ -430,12 +456,21 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
             onStateChange: (e) => {
               if (cancelled) return;
               const S = YT.PlayerState;
+
               if (e.data === S.PLAYING) {
+                // In 'album' phase, skip any of the 3 opening songs that already played
+                if (queuePhaseRef.current === 'album') {
+                  const vid = e.target.getVideoData()?.video_id;
+                  if (vid && PRIORITY_TRACK_IDS.includes(vid)) {
+                    e.target.nextVideo();
+                    return;
+                  }
+                }
+
                 errorSkipsRef.current = 0;
                 bufferingStartedAtRef.current = null;
                 softRecoveredRef.current = false;
 
-                // If we are inside the silent pre-buffer warm-up phase, pause briefly to let buffer fill
                 if (isPrebufferingRef.current) {
                   const loaded = e.target.getVideoLoadedFraction?.() || 0;
                   const dur = e.target.getDuration?.() || 0;
@@ -445,7 +480,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
                     bufferingStartedAtRef.current = Date.now();
                     return;
                   }
-                  // Already buffered enough -> unmute & fade in smoothly!
                   isPrebufferingRef.current = false;
                   setIsPrebuffering(false);
                   e.target.unMute();
@@ -466,15 +500,20 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
                 }
                 setIsBuffering(true);
                 syncTrackMetadata(e.target);
-              } else if (e.data === S.PAUSED) {
+              } else if (e.data === S.ENDED) {
+                // Automatically advance through priority tracks 1 -> 2 -> 3 -> rest of album!
+                if (queuePhaseRef.current === 'priority' && userWantsPlayRef.current) {
+                  advanceDefaultQueue(e.target);
+                  return;
+                }
                 if (!isPrebufferingRef.current) {
-                  bufferingStartedAtRef.current = null;
                   setIsPlaying(false);
                   setIsBuffering(false);
                 }
                 syncTrackMetadata(e.target);
-              } else if (e.data === S.ENDED || e.data === S.CUED) {
+              } else if (e.data === S.PAUSED || e.data === S.CUED) {
                 if (!isPrebufferingRef.current) {
+                  if (e.data === S.PAUSED) bufferingStartedAtRef.current = null;
                   setIsPlaying(false);
                   setIsBuffering(false);
                 }
@@ -490,7 +529,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
               if ((e.data === 101 || e.data === 150) && errorSkipsRef.current < 3) {
                 errorSkipsRef.current += 1;
                 try {
-                  e.target.nextVideo();
+                  advanceDefaultQueue(e.target);
                 } catch {
                   setErrorMsg('Algunas pistas requieren reproducirse en YouTube.');
                 }
@@ -521,7 +560,46 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       }
       playerRef.current = null;
     };
-  }, [syncTrackMetadata, getDesiredVolume, rampVolumeTo]);
+    // Mount YouTube player once cleanly
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Switch live YouTube source cleanly whenever activeStationId changes
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !isReady) return;
+    if (prevStationIdRef.current === activeStationId) return;
+    prevStationIdRef.current = activeStationId;
+
+    setErrorMsg(null);
+    setBufferFraction(0);
+    setPlayFraction(0);
+    bufferingStartedAtRef.current = Date.now();
+    softRecoveredRef.current = false;
+    isPrebufferingRef.current = false;
+    setIsPrebuffering(false);
+    player.unMute();
+    userWantsPlayRef.current = true;
+
+    if (activeStationId === DEFAULT_STATION_ID) {
+      queuePhaseRef.current = 'priority';
+      priorityIndexRef.current = 0;
+      player.loadVideoById(PRIORITY_TRACK_IDS[0]);
+      syncTrackMetadata(player);
+      return;
+    }
+
+    const station = customStations.find((s) => s.id === activeStationId);
+    if (!station) return;
+
+    queuePhaseRef.current = 'custom';
+    if (station.playlistId) {
+      player.loadPlaylist({ listType: 'playlist', list: station.playlistId, index: 0 });
+      player.setLoop(true);
+    } else if (station.videoId) {
+      player.loadVideoById(station.videoId);
+    }
+  }, [activeStationId, customStations, isReady, syncTrackMetadata]);
 
   const startWithSmartBuffer = (player: YTPlayer) => {
     setErrorMsg(null);
@@ -532,7 +610,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     const ahead = duration > 0 ? loaded * duration - current : 0;
 
     if (ahead >= PREBUFFER_TARGET_SECONDS || loaded >= 0.06) {
-      // Buffer already warm -> fade in immediately
       isPrebufferingRef.current = false;
       setIsPrebuffering(false);
       player.unMute();
@@ -541,7 +618,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       player.playVideo();
       rampVolumeTo(getDesiredVolume(), 450);
     } else {
-      // Cold stream -> silently prime buffer for a couple seconds to prevent audio stutter
       isPrebufferingRef.current = true;
       setIsPrebuffering(true);
       setIsBuffering(true);
@@ -571,6 +647,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   const handlePrev = () => {
     const player = playerRef.current;
     if (!player || !isReady) return;
+    userWantsPlayRef.current = true;
     bufferingStartedAtRef.current = Date.now();
     softRecoveredRef.current = false;
     setBufferFraction(0);
@@ -578,57 +655,34 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     player.unMute();
     isPrebufferingRef.current = false;
     setIsPrebuffering(false);
+
+    if (queuePhaseRef.current === 'priority') {
+      priorityIndexRef.current = Math.max(0, priorityIndexRef.current - 1);
+      player.loadVideoById(PRIORITY_TRACK_IDS[priorityIndexRef.current]);
+      syncTrackMetadata(player);
+      return;
+    }
+
+    if (queuePhaseRef.current === 'album') {
+      const idx = player.getPlaylistIndex?.() ?? 0;
+      if (idx <= 0) {
+        queuePhaseRef.current = 'priority';
+        priorityIndexRef.current = PRIORITY_TRACK_IDS.length - 1;
+        player.loadVideoById(PRIORITY_TRACK_IDS[priorityIndexRef.current]);
+        syncTrackMetadata(player);
+        return;
+      }
+    }
+
     player.previousVideo();
   };
 
   const handleNext = () => {
     const player = playerRef.current;
     if (!player || !isReady) return;
-    bufferingStartedAtRef.current = Date.now();
-    softRecoveredRef.current = false;
-    setBufferFraction(0);
-    setPlayFraction(0);
-    player.unMute();
-    isPrebufferingRef.current = false;
-    setIsPrebuffering(false);
-    player.nextVideo();
-  };
-
-  // Switch live YouTube source cleanly whenever activeStationId changes
-  useEffect(() => {
-    const player = playerRef.current;
-    if (!player || !isReady) return;
-    if (prevStationIdRef.current === activeStationId) return;
-    prevStationIdRef.current = activeStationId;
-
-    setErrorMsg(null);
-    setBufferFraction(0);
-    setPlayFraction(0);
-    bufferingStartedAtRef.current = Date.now();
-    softRecoveredRef.current = false;
-    isPrebufferingRef.current = false;
-    setIsPrebuffering(false);
-    player.unMute();
-
-    if (activeStationId === DEFAULT_STATION_ID) {
-      const queue = defaultQueueRef.current ?? PRIORITY_TRACK_IDS;
-      player.loadPlaylist(queue, 0);
-      player.setLoop(true);
-      userWantsPlayRef.current = true;
-      return;
-    }
-
-    const station = customStations.find((s) => s.id === activeStationId);
-    if (!station) return;
-
     userWantsPlayRef.current = true;
-    if (station.playlistId) {
-      player.loadPlaylist({ listType: 'playlist', list: station.playlistId, index: 0 });
-      player.setLoop(true);
-    } else if (station.videoId) {
-      player.loadVideoById(station.videoId);
-    }
-  }, [activeStationId, customStations, isReady]);
+    advanceDefaultQueue(player);
+  };
 
   const handleSaveCustomUrl = (e: React.FormEvent) => {
     e.preventDefault();
@@ -676,14 +730,13 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       />
 
       <div className="glass-sacred rounded-2xl border border-white/12 shadow-2xl overflow-hidden transition-all duration-300 w-[238px] lg:w-[278px]">
-        {/* Expandable Volume & Buffer Telemetry Panel */}
+        {/* Expandable Volume, Stations & Buffer Telemetry Panel */}
         {isExpanded && (
           <div className="px-3.5 pt-3.5 pb-3 border-b border-white/10 space-y-3 animate-fade-up bg-black/20">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] uppercase tracking-widest text-amber-300/85 font-semibold">
-                  Álbum de YouTube
-                  {trackPosition ? ` · Pista ${trackPosition.current}/${trackPosition.total}` : ''}
+                <div className="text-[10px] uppercase tracking-widest text-amber-300/85 font-semibold truncate">
+                  {trackBadge}
                 </div>
                 <div className="text-xs text-slate-300/80 truncate">{trackAuthor}</div>
               </div>
@@ -853,7 +906,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
 
         {/* Always-Visible Compact Mini-Player Bar */}
         <div className="px-3 py-2 flex items-center gap-2.5">
-          {/* Play / Pause Button */}
           <button
             type="button"
             onClick={handleTogglePlay}
@@ -883,7 +935,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
             )}
           </button>
 
-          {/* Track Title & Equalizer */}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               {isPlaying && !isBuffering ? (
@@ -921,7 +972,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
             </div>
           </div>
 
-          {/* Skip & Expand Controls */}
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
@@ -947,8 +997,8 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
               type="button"
               onClick={() => setIsExpanded((v) => !v)}
               className="p-1.5 rounded-lg text-slate-300 hover:text-amber-200 hover:bg-white/10 transition-colors cursor-pointer"
-              title={isExpanded ? 'Ocultar volumen y detalles' : 'Ajustar volumen y búfer'}
-              aria-label="Ajustar volumen y búfer"
+              title={isExpanded ? 'Ocultar volumen y enlaces' : 'Ajustar volumen, búfer y enlaces'}
+              aria-label="Ajustar volumen y enlaces"
             >
               {isExpanded ? (
                 <ChevronDown className="w-3.5 h-3.5" />
@@ -961,12 +1011,10 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
 
         {/* Live Buffer & Playback Progress Micro-Rail */}
         <div className="h-[3px] w-full bg-white/8 relative overflow-hidden">
-          {/* Buffered portion */}
           <div
             className="absolute inset-y-0 left-0 bg-white/25 transition-all duration-300"
             style={{ width: `${Math.min(100, bufferPercent)}%` }}
           />
-          {/* Played portion */}
           <div
             className="absolute inset-y-0 left-0 transition-all duration-300"
             style={{

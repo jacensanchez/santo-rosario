@@ -10,6 +10,7 @@ import { MysterySelectorModal } from './components/MysterySelectorModal';
 import { PrayerCard } from './components/PrayerCard';
 import { RosaryCanvas, RosaryCanvasHandle } from './components/RosaryCanvas';
 import { TopNavBar } from './components/TopNavBar';
+import { VoiceSettingsModal } from './components/VoiceSettingsModal';
 import { YouTubeMusicPlayer } from './components/YouTubeMusicPlayer';
 import { getRecommendedMysterySetId } from './data/rosaryData';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -31,6 +32,7 @@ export const App: React.FC = () => {
   const [isMysteryModalOpen, setIsMysteryModalOpen] = useState(false);
   const [isEmausOpen, setIsEmausOpen] = useState(false);
   const [isJourneyOpen, setIsJourneyOpen] = useState(false);
+  const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [isIntentionsOpen, setIsIntentionsOpen] = useState(false);
   const [isIosInstallTipOpen, setIsIosInstallTipOpen] = useState(false);
@@ -46,6 +48,15 @@ export const App: React.FC = () => {
       soundEngine.setAmbient(false);
     };
   }, [rosary.preferences.ambientEnabled]);
+
+  // Sync natural voice selection, cadence, and pitch with Web Speech engine
+  useEffect(() => {
+    soundEngine.setVoiceSettings({
+      voiceURI: rosary.preferences.voiceURI,
+      rate: rosary.preferences.voiceRate,
+      pitch: rosary.preferences.voicePitch,
+    });
+  }, [rosary.preferences.voiceURI, rosary.preferences.voiceRate, rosary.preferences.voicePitch]);
 
   // Guided voice auto-narration when voiceEnabled is active and step changes
   useEffect(() => {
@@ -182,6 +193,7 @@ export const App: React.FC = () => {
         isMysteryModalOpen ||
         isEmausOpen ||
         isJourneyOpen ||
+        isVoiceModalOpen ||
         isAppearanceOpen ||
         isIntentionsOpen ||
         isIosInstallTipOpen ||
@@ -213,6 +225,7 @@ export const App: React.FC = () => {
     isMysteryModalOpen,
     isEmausOpen,
     isJourneyOpen,
+    isVoiceModalOpen,
     isAppearanceOpen,
     isIntentionsOpen,
     isIosInstallTipOpen,
@@ -256,6 +269,7 @@ export const App: React.FC = () => {
         onOpenMysterySelector={() => setIsMysteryModalOpen(true)}
         onOpenEmaus={() => setIsEmausOpen(true)}
         onOpenJourney={() => setIsJourneyOpen(true)}
+        onOpenVoiceSettings={() => setIsVoiceModalOpen(true)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenIntentions={() => setIsIntentionsOpen(true)}
         onInstallApp={handleInstallApp}
@@ -273,9 +287,6 @@ export const App: React.FC = () => {
         }
         onToggleAmbient={() =>
           rosary.updatePreferences({ ambientEnabled: !rosary.preferences.ambientEnabled })
-        }
-        onToggleVoice={() =>
-          rosary.updatePreferences({ voiceEnabled: !rosary.preferences.voiceEnabled })
         }
       />
 
@@ -426,6 +437,21 @@ export const App: React.FC = () => {
         onToggleReminder={() => void handleToggleReminder()}
         onChangeReminderTime={(reminderTime) => rosary.updatePreferences({ reminderTime })}
         onClose={() => setIsJourneyOpen(false)}
+      />
+
+      <VoiceSettingsModal
+        isOpen={isVoiceModalOpen}
+        voiceEnabled={rosary.preferences.voiceEnabled}
+        selectedVoiceURI={rosary.preferences.voiceURI}
+        voiceRate={rosary.preferences.voiceRate}
+        voicePitch={rosary.preferences.voicePitch}
+        onToggleVoiceEnabled={() =>
+          rosary.updatePreferences({ voiceEnabled: !rosary.preferences.voiceEnabled })
+        }
+        onSelectVoice={(voiceURI) => rosary.updatePreferences({ voiceURI })}
+        onChangeRate={(voiceRate) => rosary.updatePreferences({ voiceRate })}
+        onChangePitch={(voicePitch) => rosary.updatePreferences({ voicePitch })}
+        onClose={() => setIsVoiceModalOpen(false)}
       />
 
       <IntentionsDrawer
