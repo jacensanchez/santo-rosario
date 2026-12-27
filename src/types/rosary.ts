@@ -108,6 +108,7 @@ export interface CustomMusicStation {
   url: string;
   videoId?: string;
   playlistId?: string;
+  directAudioUrl?: string; // .mp3 / .m4a / .ogg / audio stream (native background playback)
 }
 
 export interface PrayerHistoryEntry {

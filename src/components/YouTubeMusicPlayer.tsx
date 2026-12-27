@@ -17,6 +17,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { backgroundAudioSession } from '../audio/backgroundSession';
 import { soundEngine } from '../audio/soundEngine';
 import { CustomMusicStation, MysterySet } from '../types/rosary';
 
@@ -35,7 +36,9 @@ const STALL_SOFT_RECOVERY_MS = 5500;
 const STALL_SKIP_MS = 12000;
 const PREBUFFER_TARGET_SECONDS = 3.2;
 
-function parseYouTubeUrl(rawUrl: string): { videoId?: string; playlistId?: string } | null {
+function parseMediaUrl(
+  rawUrl: string
+): { videoId?: string; playlistId?: string; directAudioUrl?: string } | null {
   try {
     const trimmed = rawUrl.trim();
     const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
@@ -59,6 +62,15 @@ function parseYouTubeUrl(rawUrl: string): { videoId?: string; playlistId?: strin
         return { videoId: shortsMatch[1], playlistId };
       }
     }
+
+    // Direct audio URL (.mp3, .m4a, .ogg, .wav, .aac, or icecast/radio stream)
+    if (
+      /\.(mp3|m4a|ogg|oga|wav|aac|opus)(\?.*)?$/i.test(u.pathname + u.search) ||
+      /(stream|radio|audio|icecast|shoutcast)/i.test(u.pathname + u.hostname)
+    ) {
+      return { directAudioUrl: u.toString() };
+    }
+
     return null;
   } catch {
     return null;
@@ -210,7 +222,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   // Deterministic two-phase queue for the default album:
   // 'priority' guarantees tracks 1..3 (UxIE8afBai4 -> A4h2g-7T_sM -> 85rPkby2UGM),
   // then 'album' seamlessly continues with OLAK5uy_... in normal order skipping duplicates.
-  const queuePhaseRef = useRef<'priority' | 'album' | 'custom'>('priority');
+  const queuePhaseRef = useRef<'priority' | 'album' | 'custom' | 'direct'>('priority');
   const priorityIndexRef = useRef<number>(0);
   const prevStationIdRef = useRef<string>(activeStationId);
   const activeStationIdRef = useRef<string>(activeStationId);
@@ -348,10 +360,11 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     player.nextVideo();
   }, [syncTrackMetadata]);
 
-  // Subscribe to Web Speech narration state for automatic smooth audio ducking
+  // Subscribe to Web Speech / AI Voice narration state for automatic smooth audio ducking
   useEffect(() => {
     return soundEngine.onSpeechStateChange((speaking) => {
       setIsSpeechDucking(speaking);
+      backgroundAudioSession.setSpeechDucking(speaking);
     });
   }, []);
 
@@ -389,14 +402,108 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     onPlayingStateChange?.(isPlaying || isPrebuffering);
   }, [isPlaying, isPrebuffering, onPlayingStateChange]);
 
-  // If browser autoplay policy blocked audio on initial load, start smoothly on the user's very first interaction anywhere
+  // Mobile Background Continuity (Visibility Change + Media Session Lock-Screen Controls):
+  // YouTube pauses its cross-origin iframe when leaving the app or locking the phone screen.
+  // We keep a primed HTML5 <audio> Media Session so contemplative music continues seamlessly
+  // in the background alongside spoken prayers, and resumes YouTube automatically on return!
   useEffect(() => {
-    if (!isReady || isPlaying || userPausedManuallyRef.current) return;
+    const onVisibilityChange = () => {
+      if (queuePhaseRef.current === 'direct') return;
+
+      if (document.visibilityState === 'hidden') {
+        if (userWantsPlayRef.current && !userPausedManuallyRef.current) {
+          backgroundAudioSession.enterBackgroundHandoff(volumeRef.current);
+          backgroundAudioSession.updateMediaSession({
+            title: `${trackTitle} · Segundo plano`,
+            artist: 'Santo Rosario · Continuidad musical',
+            album: 'Santo Rosario 3D',
+            playing: true,
+          });
+        }
+      } else if (document.visibilityState === 'visible') {
+        if (userWantsPlayRef.current && !userPausedManuallyRef.current) {
+          backgroundAudioSession.exitBackgroundHandoff(true);
+          try {
+            const p = playerRef.current;
+            if (p) {
+              p.unMute();
+              p.playVideo();
+              rampVolumeTo(getDesiredVolume(), 500);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [trackTitle, getDesiredVolume, rampVolumeTo]);
+
+  // Keep native OS Lock-Screen Media Session metadata & controls synchronized
+  useEffect(() => {
+    backgroundAudioSession.updateMediaSession(
+      {
+        title: trackTitle,
+        artist: trackAuthor,
+        album: 'Santo Rosario · Emaús',
+        playing: isPlaying,
+      },
+      {
+        onPlay: () => {
+          userPausedManuallyRef.current = false;
+          userWantsPlayRef.current = true;
+          if (queuePhaseRef.current === 'direct') {
+            const st = customStations.find((s) => s.id === activeStationIdRef.current);
+            if (st?.directAudioUrl) {
+              backgroundAudioSession.playDirectUrl(st.directAudioUrl, volumeRef.current);
+            }
+          } else if (document.visibilityState === 'hidden') {
+            backgroundAudioSession.enterBackgroundHandoff(volumeRef.current);
+          } else {
+            playerRef.current?.playVideo();
+            backgroundAudioSession.primeForBackground(volumeRef.current);
+          }
+        },
+        onPause: () => {
+          userPausedManuallyRef.current = true;
+          userWantsPlayRef.current = false;
+          playerRef.current?.pauseVideo();
+          backgroundAudioSession.stopAll();
+          setIsPlaying(false);
+        },
+        onNext: () => {
+          if (playerRef.current && queuePhaseRef.current !== 'direct') {
+            advanceDefaultQueue(playerRef.current);
+          }
+        },
+        onPrev: () => {
+          if (playerRef.current && queuePhaseRef.current !== 'direct') {
+            playerRef.current.previousVideo();
+          }
+        },
+      }
+    );
+  }, [trackTitle, trackAuthor, isPlaying, customStations, advanceDefaultQueue]);
+
+  // If browser autoplay policy blocked audio on initial load, start smoothly on the user's very first interaction anywhere
+  // AND prime the native HTML5 background audio session so switching apps on mobile never loses music!
+  useEffect(() => {
+    if (!isReady || userPausedManuallyRef.current) return;
 
     const unlockPlayback = (ev: Event) => {
       if (userPausedManuallyRef.current) return;
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.('[aria-label="Reproductor de música de fondo"]')) return;
+
+      if (queuePhaseRef.current !== 'direct') {
+        backgroundAudioSession.primeForBackground(volumeRef.current);
+      }
+
+      if (isPlaying) return;
       const player = playerRef.current;
       if (!player) return;
       userWantsPlayRef.current = true;
@@ -419,8 +526,9 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     };
   }, [isReady, isPlaying, getDesiredVolume, rampVolumeTo]);
 
-  // Smoothly ramp YouTube player volume whenever user volume, mute, or voice ducking changes
+  // Smoothly ramp YouTube & native background audio volume whenever user volume, mute, or voice ducking changes
   useEffect(() => {
+    backgroundAudioSession.setVolumePercent(volume, isMuted);
     if (!isReady || isPrebufferingRef.current) return;
     rampVolumeTo(getDesiredVolume(), 320);
   }, [volume, isMuted, isSpeechDucking, isReady, getDesiredVolume, rampVolumeTo]);
@@ -670,6 +778,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     userWantsPlayRef.current = true;
 
     if (activeStationId === DEFAULT_STATION_ID) {
+      backgroundAudioSession.exitBackgroundHandoff(true);
       queuePhaseRef.current = 'priority';
       priorityIndexRef.current = 0;
       player.loadVideoById(PRIORITY_TRACK_IDS[0]);
@@ -680,6 +789,38 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     const station = customStations.find((s) => s.id === activeStationId);
     if (!station) return;
 
+    if (station.directAudioUrl) {
+      // Native HTML5 <audio> direct stream (plays 100% identically in foreground & background!)
+      queuePhaseRef.current = 'direct';
+      try {
+        player.pauseVideo();
+      } catch {
+        // ignore
+      }
+      setTrackTitle(station.label);
+      setTrackAuthor('Audio directo · 2º plano nativo');
+      setTrackBadge('Stream nativo 2º plano');
+      backgroundAudioSession.playDirectUrl(station.directAudioUrl, volumeRef.current, {
+        onPlay: () => {
+          setIsPlaying(true);
+          setIsBuffering(false);
+          setErrorMsg(null);
+          onPlaybackStartRef.current?.();
+          signalAutoStartSettled();
+        },
+        onPause: () => {
+          setIsPlaying(false);
+          setIsBuffering(false);
+        },
+        onError: () => {
+          setIsPlaying(false);
+          setErrorMsg('No se pudo reproducir este enlace de audio directo.');
+        },
+      });
+      return;
+    }
+
+    backgroundAudioSession.exitBackgroundHandoff(true);
     queuePhaseRef.current = 'custom';
     if (station.playlistId) {
       player.loadPlaylist({ listType: 'playlist', list: station.playlistId, index: 0 });
@@ -687,7 +828,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
     } else if (station.videoId) {
       player.loadVideoById(station.videoId);
     }
-  }, [activeStationId, customStations, isReady, syncTrackMetadata]);
+  }, [activeStationId, customStations, isReady, syncTrackMetadata, signalAutoStartSettled]);
 
   const startWithSmartBuffer = (player: YTPlayer) => {
     setErrorMsg(null);
@@ -717,6 +858,26 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   };
 
   const handleTogglePlay = () => {
+    if (queuePhaseRef.current === 'direct') {
+      if (isPlaying) {
+        userPausedManuallyRef.current = true;
+        userWantsPlayRef.current = false;
+        backgroundAudioSession.pauseDirectStream();
+        setIsPlaying(false);
+      } else {
+        userPausedManuallyRef.current = false;
+        userWantsPlayRef.current = true;
+        const st = customStations.find((s) => s.id === activeStationId);
+        if (st?.directAudioUrl) {
+          backgroundAudioSession.playDirectUrl(st.directAudioUrl, volumeRef.current, {
+            onPlay: () => setIsPlaying(true),
+            onPause: () => setIsPlaying(false),
+          });
+        }
+      }
+      return;
+    }
+
     const player = playerRef.current;
     if (!player || !isReady) return;
     if (isPlaying || isPrebuffering) {
@@ -728,8 +889,10 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       setIsBuffering(false);
       setIsPlaying(false);
       player.pauseVideo();
+      backgroundAudioSession.stopAll();
     } else {
       userPausedManuallyRef.current = false;
+      backgroundAudioSession.primeForBackground(volumeRef.current);
       startWithSmartBuffer(player);
     }
   };
@@ -776,19 +939,24 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
 
   const handleSaveCustomUrl = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseYouTubeUrl(urlDraft);
+    const parsed = parseMediaUrl(urlDraft);
     if (!parsed) {
-      setUrlError('Pega un enlace válido de YouTube (video o playlist).');
+      setUrlError('Pega un enlace de YouTube o un enlace directo de audio (.mp3 / radio).');
       return;
     }
     const label =
       labelDraft.trim() ||
-      (parsed.playlistId ? 'Mi lista de YouTube' : 'Mi canción de YouTube');
+      (parsed.directAudioUrl
+        ? 'Audio directo (2º plano)'
+        : parsed.playlistId
+          ? 'Mi lista de YouTube'
+          : 'Mi canción de YouTube');
     onAddCustomStation({
       label,
       url: urlDraft.trim(),
       videoId: parsed.videoId,
       playlistId: parsed.playlistId,
+      directAudioUrl: parsed.directAudioUrl,
     });
     setUrlDraft('');
     setLabelDraft('');
@@ -898,7 +1066,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
                       setUrlDraft(e.target.value);
                       if (urlError) setUrlError(null);
                     }}
-                    placeholder="https://www.youtube.com/watch?v=..."
+                    placeholder="Enlace YouTube o audio .mp3 directo..."
                     className="w-full rounded-lg bg-white/8 border border-white/15 px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400/60"
                   />
                   <div className="flex gap-1.5">
@@ -1009,7 +1177,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
                     Atenuado por lectura
                   </span>
                 ) : (
-                  <span>Anti-cortes activo</span>
+                  <span>2º plano + anti-cortes</span>
                 )}
               </div>
             </div>
