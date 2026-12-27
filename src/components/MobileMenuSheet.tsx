@@ -7,6 +7,7 @@ import {
   Eye,
   Flame,
   Heart,
+  Info,
   Music,
   Palette,
   Tv,
@@ -28,6 +29,7 @@ interface MobileMenuSheetProps {
   onOpenEmaus: () => void;
   onOpenJourney: () => void;
   onOpenIntentions: () => void;
+  onOpenAbout: () => void;
   onToggleCameraMode: () => void;
   onRecenterCamera: () => void;
   onToggleSound: () => void;
@@ -48,6 +50,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
   onOpenEmaus,
   onOpenJourney,
   onOpenIntentions,
+  onOpenAbout,
   onToggleCameraMode,
   onRecenterCamera,
   onToggleSound,
@@ -296,6 +299,15 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
             <span className="text-[11px] font-medium text-amber-50">Modo TV</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => runAndClose(onOpenAbout)}
+          className="w-full py-2.5 px-4 rounded-2xl bg-white/[0.06] active:bg-white/12 border border-amber-300/25 text-amber-100 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Info className="w-4 h-4 text-amber-300" />
+          Acerca de · Inspiración y Créditos de Emaús
+        </button>
 
         {canInstallApp && (
           <button

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'santo-rosario-pwa-v1';
+const CACHE_NAME = 'santo-rosario-pwa-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -6,6 +6,7 @@ const APP_SHELL = [
   '/favicon.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/images/emaus-hermanos.jpeg',
 ];
 
 self.addEventListener('install', (event) => {

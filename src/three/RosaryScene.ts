@@ -35,6 +35,7 @@ interface BurstParticle {
 export interface RosarySceneCallbacks {
   onSelectBead?: (beadId: string) => void;
   onHoverBead?: (beadId: string | null, screenPos?: { x: number; y: number }) => void;
+  onReady?: () => void;
 }
 
 /**
@@ -125,6 +126,7 @@ export class RosaryScene {
   private rafId = 0;
   private clock = new THREE.Clock();
   private disposed = false;
+  private hasSignaledReady = false;
 
   constructor(
     container: HTMLElement,
@@ -1108,6 +1110,11 @@ export class RosaryScene {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+    }
+
+    if (!this.hasSignaledReady) {
+      this.hasSignaledReady = true;
+      this.callbacks.onReady?.();
     }
   };
 

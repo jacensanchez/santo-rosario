@@ -167,9 +167,11 @@ interface YouTubeMusicPlayerProps {
   volume: number;
   activeStationId: string;
   customStations: CustomMusicStation[];
+  rosaryReady: boolean;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
   onPlayingStateChange?: (isPlaying: boolean) => void;
+  onMusicAutoStartSettled?: () => void;
   onVolumeChange: (volume: number) => void;
   onSelectStation: (stationId: string) => void;
   onAddCustomStation: (station: Omit<CustomMusicStation, 'id'>) => void;
@@ -182,9 +184,11 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
   volume,
   activeStationId,
   customStations,
+  rosaryReady,
   isMobileOpen,
   onCloseMobile,
   onPlayingStateChange,
+  onMusicAutoStartSettled,
   onVolumeChange,
   onSelectStation,
   onAddCustomStation,
@@ -233,6 +237,16 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
 
   const onPlaybackStartRef = useRef(onPlaybackStart);
   onPlaybackStartRef.current = onPlaybackStart;
+
+  const onAutoStartSettledRef = useRef(onMusicAutoStartSettled);
+  onAutoStartSettledRef.current = onMusicAutoStartSettled;
+  const settledSignaledRef = useRef(false);
+
+  const signalAutoStartSettled = useCallback(() => {
+    if (settledSignaledRef.current) return;
+    settledSignaledRef.current = true;
+    onAutoStartSettledRef.current?.();
+  }, []);
 
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
@@ -340,6 +354,35 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
       setIsSpeechDucking(speaking);
     });
   }, []);
+
+  // Step 2 of startup sequence: Once the 3D Rosary is loaded AND YouTube player is ready, start background music automatically
+  useEffect(() => {
+    if (!rosaryReady || !isReady || autoStartAttemptedRef.current || userPausedManuallyRef.current) {
+      return;
+    }
+    const player = playerRef.current;
+    if (!player) return;
+
+    autoStartAttemptedRef.current = true;
+    userWantsPlayRef.current = true;
+
+    try {
+      currentAppliedVolRef.current = 0;
+      player.unMute();
+      player.setVolume(0);
+      player.playVideo();
+      rampVolumeTo(getDesiredVolume(), 900);
+    } catch {
+      // Autoplay blocked -> first-gesture unlock below will start it
+    }
+
+    // Ensure Auto-Pray never blocks indefinitely if browser restricts autoplay or user is offline
+    const fallbackTimer = window.setTimeout(() => {
+      signalAutoStartSettled();
+    }, 1800);
+
+    return () => window.clearTimeout(fallbackTimer);
+  }, [rosaryReady, isReady, getDesiredVolume, rampVolumeTo, signalAutoStartSettled]);
 
   // Notify parent so mobile topbar music icon can show live animated equalizer
   useEffect(() => {
@@ -496,21 +539,6 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
               setIsReady(true);
               setErrorMsg(null);
               syncTrackMetadata(e.target);
-
-              // Attempt automatic music playback on app load (respecting user manual pause)
-              if (!autoStartAttemptedRef.current && !userPausedManuallyRef.current) {
-                autoStartAttemptedRef.current = true;
-                userWantsPlayRef.current = true;
-                try {
-                  currentAppliedVolRef.current = 0;
-                  e.target.unMute();
-                  e.target.setVolume(0);
-                  e.target.playVideo();
-                  rampVolumeTo(getDesiredVolume(), 900);
-                } catch {
-                  // Browser autoplay policy blocked unmuted playback -> handled by first-gesture unlock below
-                }
-              }
             },
             onStateChange: (e) => {
               if (cancelled) return;
@@ -552,6 +580,7 @@ export const YouTubeMusicPlayer: React.FC<YouTubeMusicPlayerProps> = ({
                 setErrorMsg(null);
                 syncTrackMetadata(e.target);
                 onPlaybackStartRef.current?.();
+                signalAutoStartSettled();
               } else if (e.data === S.BUFFERING) {
                 if (bufferingStartedAtRef.current === null) {
                   bufferingStartedAtRef.current = Date.now();

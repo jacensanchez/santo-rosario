@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
+import { AboutModal } from './components/AboutModal';
 import { AppearanceModal } from './components/AppearanceModal';
 import { CelebrationModal } from './components/CelebrationModal';
 import { DecadeProgressBar } from './components/DecadeProgressBar';
@@ -36,9 +37,12 @@ export const App: React.FC = () => {
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [isIntentionsOpen, setIsIntentionsOpen] = useState(false);
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isMobileMusicOpen, setIsMobileMusicOpen] = useState(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [isRosaryLoaded, setIsRosaryLoaded] = useState(false);
+  const [isStartupMusicSettled, setIsStartupMusicSettled] = useState(false);
   const [isIosInstallTipOpen, setIsIosInstallTipOpen] = useState(false);
   const [burstNonce, setBurstNonce] = useState(0);
   const [autoPrayStatus, setAutoPrayStatus] = useState<AutoPrayStatus>({
@@ -54,6 +58,13 @@ export const App: React.FC = () => {
 
   const recommendedToday = getRecommendedMysterySetId();
   const isRecommendedToday = rosary.mysterySetId === recommendedToday;
+
+  // Startup safety timeout: if offline or YouTube takes too long, allow Auto-Pray to begin cleanly after 3.2s
+  useEffect(() => {
+    if (!isRosaryLoaded || isStartupMusicSettled) return;
+    const t = window.setTimeout(() => setIsStartupMusicSettled(true), 3200);
+    return () => window.clearTimeout(t);
+  }, [isRosaryLoaded, isStartupMusicSettled]);
 
   // Sync ambient celestial pad preference with Web Audio engine
   useEffect(() => {
@@ -238,11 +249,15 @@ export const App: React.FC = () => {
       isVoiceModalOpen ||
       isAppearanceOpen ||
       isIntentionsOpen ||
+      isAboutOpen ||
       isMobileMenuOpen ||
       isIosInstallTipOpen ||
       rosary.isCompletedModalOpen;
 
-    if (!rosary.preferences.autoPrayEnabled || isModalBlocking) {
+    // Coordinated startup sequence: Rosary 3D loaded -> Music started/settled -> Auto-Pray begins!
+    const startupSequenceReady = isRosaryLoaded && isStartupMusicSettled;
+
+    if (!rosary.preferences.autoPrayEnabled || !startupSequenceReady || isModalBlocking) {
       clearAutoTimers();
       if (!rosary.preferences.autoPrayEnabled) {
         justAutoAdvancedRef.current = false;
@@ -323,8 +338,11 @@ export const App: React.FC = () => {
     isVoiceModalOpen,
     isAppearanceOpen,
     isIntentionsOpen,
+    isAboutOpen,
     isMobileMenuOpen,
     isIosInstallTipOpen,
+    isRosaryLoaded,
+    isStartupMusicSettled,
   ]);
 
   const handlePrev = useCallback(() => {
@@ -373,6 +391,7 @@ export const App: React.FC = () => {
         isVoiceModalOpen ||
         isAppearanceOpen ||
         isIntentionsOpen ||
+        isAboutOpen ||
         isIosInstallTipOpen ||
         rosary.isCompletedModalOpen
       ) {
@@ -405,6 +424,7 @@ export const App: React.FC = () => {
     isVoiceModalOpen,
     isAppearanceOpen,
     isIntentionsOpen,
+    isAboutOpen,
     isIosInstallTipOpen,
     rosary,
   ]);
@@ -431,6 +451,7 @@ export const App: React.FC = () => {
         steps={rosary.steps}
         burstNonce={burstNonce}
         onSelectBead={handleSelectBead}
+        onReady={() => setIsRosaryLoaded(true)}
       />
 
       {/* Top Navigation & Controls */}
@@ -450,6 +471,7 @@ export const App: React.FC = () => {
         onOpenVoiceSettings={() => setIsVoiceModalOpen(true)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenIntentions={() => setIsIntentionsOpen(true)}
+        onOpenAbout={() => setIsAboutOpen(true)}
         onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         onOpenMobileMusic={() => setIsMobileMusicOpen((v) => !v)}
         onInstallApp={handleInstallApp}
@@ -514,9 +536,11 @@ export const App: React.FC = () => {
         volume={rosary.preferences.musicVolume}
         activeStationId={rosary.preferences.activeStationId}
         customStations={rosary.preferences.customStations}
+        rosaryReady={isRosaryLoaded}
         isMobileOpen={isMobileMusicOpen}
         onCloseMobile={() => setIsMobileMusicOpen(false)}
         onPlayingStateChange={setIsMusicPlaying}
+        onMusicAutoStartSettled={() => setIsStartupMusicSettled(true)}
         onVolumeChange={(musicVolume) => rosary.updatePreferences({ musicVolume })}
         onSelectStation={(activeStationId) => rosary.updatePreferences({ activeStationId })}
         onAddCustomStation={rosary.addCustomStation}
@@ -714,6 +738,7 @@ export const App: React.FC = () => {
         onOpenEmaus={() => setIsEmausOpen(true)}
         onOpenJourney={() => setIsJourneyOpen(true)}
         onOpenIntentions={() => setIsIntentionsOpen(true)}
+        onOpenAbout={() => setIsAboutOpen(true)}
         onToggleCameraMode={() =>
           rosary.updatePreferences({
             cameraMode: rosary.preferences.cameraMode === 'focus' ? 'overview' : 'focus',
@@ -730,6 +755,12 @@ export const App: React.FC = () => {
           rosary.updatePreferences({ familyMode: !rosary.preferences.familyMode })
         }
         onInstallApp={handleInstallApp}
+      />
+
+      <AboutModal
+        isOpen={isAboutOpen}
+        communityLabel={rosary.preferences.emaus.communityLabel}
+        onClose={() => setIsAboutOpen(false)}
       />
 
       {/* Friendly iOS Safari PWA Install Guide */}

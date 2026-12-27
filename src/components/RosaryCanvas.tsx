@@ -29,6 +29,7 @@ interface RosaryCanvasProps {
   steps: PrayerStep[];
   burstNonce: number;
   onSelectBead: (beadId: string) => void;
+  onReady?: () => void;
 }
 
 export const RosaryCanvas = React.forwardRef<RosaryCanvasHandle, RosaryCanvasProps>(
@@ -48,6 +49,7 @@ export const RosaryCanvas = React.forwardRef<RosaryCanvasHandle, RosaryCanvasPro
       steps,
       burstNonce,
       onSelectBead,
+      onReady,
     },
     ref
   ) => {
@@ -55,6 +57,8 @@ export const RosaryCanvas = React.forwardRef<RosaryCanvasHandle, RosaryCanvasPro
     const sceneRef = useRef<RosaryScene | null>(null);
     const onSelectRef = useRef(onSelectBead);
     onSelectRef.current = onSelectBead;
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
 
     const [hoveredInfo, setHoveredInfo] = useState<{
       label: string;
@@ -86,6 +90,7 @@ export const RosaryCanvas = React.forwardRef<RosaryCanvasHandle, RosaryCanvasPro
         pendulumEnabled,
         {
           onSelectBead: (beadId) => onSelectRef.current(beadId),
+          onReady: () => onReadyRef.current?.(),
         onHoverBead: (beadId, pos) => {
           if (!beadId || !pos) {
             setHoveredInfo(null);

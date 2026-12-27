@@ -9,6 +9,7 @@ import {
   Eye,
   Flame,
   Heart,
+  Info,
   Menu,
   Music,
   Music2,
@@ -37,6 +38,7 @@ interface TopNavBarProps {
   onOpenVoiceSettings: () => void;
   onOpenAppearance: () => void;
   onOpenIntentions: () => void;
+  onOpenAbout: () => void;
   onOpenMobileMenu: () => void;
   onOpenMobileMusic: () => void;
   onInstallApp: () => void;
@@ -63,6 +65,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onOpenVoiceSettings,
   onOpenAppearance,
   onOpenIntentions,
+  onOpenAbout,
   onOpenMobileMenu,
   onOpenMobileMusic,
   onInstallApp,
@@ -420,6 +423,17 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 {intentionsCount}
               </span>
             )}
+          </button>
+
+          {/* About & Emaús Credits Button */}
+          <button
+            type="button"
+            onClick={onOpenAbout}
+            className="glass-pill hover:bg-white/10 transition-all p-2 rounded-xl text-slate-200 hover:text-amber-200 cursor-pointer"
+            title="Acerca de · Inspiración y créditos de Emaús"
+            aria-label="Acerca de Santo Rosario"
+          >
+            <Info className="w-4 h-4" />
           </button>
 
           {/* PWA Install App Button */}
